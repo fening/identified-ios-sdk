@@ -79,6 +79,7 @@ final class DocumentCameraModel: ObservableObject {
 }
 
 struct DocumentCameraView: View {
+    @Environment(\.verificationCopy) private var copy
     let label: String
     let close: () -> Void
     @StateObject private var model: DocumentCameraModel
@@ -115,7 +116,7 @@ struct DocumentCameraView: View {
                         .padding(.top, geometry.safeAreaInsets.top + 8)
                     Spacer()
                     ShutterButton(
-                        label: model.camera.state == .running ? L10n.format("camera.capture", label) : L10n.string("camera.starting"),
+                        label: model.camera.state == .running ? copy.format("camera.capture", label) : copy.string("camera.starting"),
                         enabled: model.camera.state == .running && !model.capturing
                     ) { Task { await model.capture() } }
                     .frame(maxWidth: .infinity, alignment: geometry.size.width > geometry.size.height ? .trailing : .center)
@@ -142,14 +143,14 @@ struct DocumentCameraView: View {
     }
 
     private var hintText: String {
-        if model.capturing { return L10n.string("card.hint.capturing") }
+        if model.capturing { return copy.string("card.hint.capturing") }
         switch model.analysis?.hint {
-        case .tooDark: return L10n.string("poa.hint.dark")
-        case .tooMuchGlare: return L10n.string("poa.hint.glare")
-        case .tooBright: return L10n.string("poa.hint.bright")
-        case .blurry where model.analysis?.page != nil: return L10n.string("poa.hint.blurry")
-        case .looksSharp where model.analysis?.page != nil: return L10n.string("poa.hint.hold")
-        default: return L10n.string("poa.hint.fit_page")
+        case .tooDark: return copy.string("poa.hint.dark")
+        case .tooMuchGlare: return copy.string("poa.hint.glare")
+        case .tooBright: return copy.string("poa.hint.bright")
+        case .blurry where model.analysis?.page != nil: return copy.string("poa.hint.blurry")
+        case .looksSharp where model.analysis?.page != nil: return copy.string("poa.hint.hold")
+        default: return copy.string("poa.hint.fit_page")
         }
     }
 }

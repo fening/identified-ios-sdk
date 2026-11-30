@@ -27,6 +27,20 @@ import Testing
     #expect(IDDetailsInput.options(allowed: ["drivers_license", "national_id"]).map(\.key) == ["national_id", "drivers_license"])
 }
 
+@Test func supplementalDocumentsRequireFaceMatchAndRespectTheProfile() {
+    #expect(IDDetailsInput.options(allowed: ["state_id"]).isEmpty)
+    #expect(IDDetailsInput.options(allowed: ["work_permit", "state_id"], requiredChecks: ["biometric_face_match"]).map(\.key)
+            == ["state_id", "work_permit"])
+    #expect(IDDetailsInput.options(allowed: [], requiredChecks: ["biometric_face_match"]).map(\.key)
+            == ["national_id", "passport", "drivers_license", "state_id", "permanent_resident_card", "work_permit"])
+}
+
+@Test func passportIssuerLabelsUseTheFlowLanguageAndFallbackToCodes() {
+    #expect(IDDetailsInput.passportIssuerName("GBR", locale: Locale(identifier: "en")) == "United Kingdom")
+    #expect(IDDetailsInput.passportIssuerName("GBR", locale: Locale(identifier: "fr")) == "Royaume-Uni")
+    #expect(IDDetailsInput.passportIssuerName("ZZQ", locale: Locale(identifier: "en")) == "ZZQ")
+}
+
 @Test func unknownTypesGetATitleCasedLabel() {
     #expect(IDDetailsInput.label(for: "national_id") == "Ghana Card")
     #expect(IDDetailsInput.label(for: "voter_card") == "Voter Card")
@@ -44,6 +58,33 @@ import Testing
     #expect(IDDetailsInput.validate(dob: dob, idType: nil, idNumber: "") == .missingType)
     #expect(IDDetailsInput.validate(dob: dob, idType: "national_id", idNumber: "123") == .invalidGhanaCard)
     #expect(IDDetailsInput.validate(dob: dob, idType: "passport", idNumber: "G1234567") == nil)
+}
+
+@Test func nationalNumbersAreCheckedForTheIssuingCountry() {
+    let dob = Date(timeIntervalSince1970: 0)
+    // No country, or Ghana, is a Ghana Card, as on the backend.
+    #expect(IDDetailsInput.validate(dob: dob, idType: "national_id", idNumber: "123", country: "GH") == .invalidGhanaCard)
+    #expect(IDDetailsInput.validate(dob: dob, idType: "national_id", idNumber: "GHA-123456789-0", country: "gh") == nil)
+    #expect(IDDetailsInput.validate(dob: dob, idType: "national_id", idNumber: "7012345678", country: "NG") == .invalidNationalNumber)
+    #expect(IDDetailsInput.validate(dob: dob, idType: "national_id", idNumber: "70123456789", country: "NG") == nil)
+    #expect(IDDetailsInput.validate(dob: dob, idType: "national_id", idNumber: "9403145123084", country: "ZA") == nil)
+    // Countries without a certain format take free text.
+    #expect(IDDetailsInput.validate(dob: dob, idType: "national_id", idNumber: "31045872", country: "KE") == nil)
+    #expect(IDDetailsInput.validate(dob: dob, idType: "national_id", idNumber: "A-1", country: "SN") == nil)
+    #expect(IDDetailsInput.validate(dob: dob, idType: "passport", idNumber: "G1234567", country: "NG") == nil)
+}
+
+@Test func theCountryListCoversAfricaWithGhanaAsTheDefault() {
+    #expect(IDCountries.all.count == 54)
+    #expect(Set(IDCountries.all.map(\.code)).count == 54)
+    #expect(IDCountries.country(nil).code == "GH")
+    #expect(IDCountries.country("xx").code == "GH")
+    #expect(IDCountries.country(" ng ").nationalID.label == "National ID (NIN)")
+    #expect(IDCountries.country("SN").nationalID.label == "National ID card")
+    #expect(IDCountries.sorted(language: "fr").first?.nameFr == "Afrique du Sud")
+    #expect(IDDetailsInput.label(for: "national_id", country: "KE") == "National ID or Maisha Card")
+    #expect(IDDetailsInput.label(for: "passport", country: "KE") == "Passport")
+    #expect(IDDetailsInput.label(for: "national_id", country: nil) == "Ghana Card")
 }
 
 @Test func datesOfBirthRoundTripAsCalendarDates() throws {

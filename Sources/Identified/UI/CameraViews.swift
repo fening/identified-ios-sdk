@@ -14,6 +14,8 @@ struct CameraStageColors {
     let positive: Color
     let doneGuide: Color
     let warning: Color
+    let cardBackground: Color
+    let cardForeground: Color
 
     init(palette: Appearance.Palette, defaults: Appearance.Palette) {
         let hostSuccess: Color? = palette.success != defaults.success ? palette.success
@@ -23,6 +25,8 @@ struct CameraStageColors {
         positive = hostSuccess ?? Color(hex: 0x237F74)
         doneGuide = hostSuccess ?? Color(hex: 0xE8F6F0)
         warning = palette.warning != defaults.warning ? palette.warning : Color(hex: 0xF59E0B)
+        cardBackground = defaults.background
+        cardForeground = defaults.textPrimary
     }
 
     init(theme: Theme, scheme: ColorScheme) {
@@ -53,10 +57,11 @@ enum CameraStageDimensions {
 struct CameraPreview: UIViewRepresentable {
     let source: FrameSource?
     var aspectFit = false
+    var backgroundColor: UIColor = .black
 
     func makeUIView(context: Context) -> PreviewView {
         let view = PreviewView()
-        view.backgroundColor = .black
+        view.backgroundColor = backgroundColor
         if let camera = source as? CameraController {
             view.previewLayer.session = camera.session
             view.previewLayer.videoGravity = aspectFit ? .resizeAspect : .resizeAspectFill
@@ -93,6 +98,7 @@ struct CameraPreview: UIViewRepresentable {
 
 /// What a camera screen shows when its camera is not running.
 struct CameraProblemView: View {
+    @Environment(\.verificationCopy) private var copy
     let state: CameraSession.State
     let retry: () -> Void
 
@@ -102,17 +108,17 @@ struct CameraProblemView: View {
                 VStack(spacing: 14) {
                     Image(systemName: "camera.fill")
                         .font(.system(size: 30)).foregroundStyle(.white.opacity(0.7))
-                    Text(state == .denied ? L10n.string("camera.denied.title") : L10n.string("camera.failed.title"))
+                    Text(state == .denied ? copy.string("camera.denied.title") : copy.string("camera.failed.title"))
                         .font(.headline).foregroundStyle(.white)
-                    Text(state == .denied ? L10n.string("camera.denied.body") : L10n.string("camera.failed.body"))
+                    Text(state == .denied ? copy.string("camera.denied.body") : copy.string("camera.failed.body"))
                         .font(.subheadline).foregroundStyle(.white.opacity(0.8)).multilineTextAlignment(.center)
                     if state == .denied {
-                        Button(L10n.string("camera.denied.settings")) {
+                        Button(copy.string("camera.denied.settings")) {
                             if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                         }
                         .buttonStyle(.borderedProminent)
                     } else {
-                        Button(L10n.string("camera.retry"), action: retry).buttonStyle(.borderedProminent)
+                        Button(copy.string("camera.retry"), action: retry).buttonStyle(.borderedProminent)
                     }
                 }
                 .padding(.horizontal, 28).padding(.vertical, 64)
@@ -125,6 +131,7 @@ struct CameraProblemView: View {
 
 /// The full-screen camera's back button.
 struct CameraBackButton: View {
+    @Environment(\.verificationCopy) private var copy
     let action: () -> Void
 
     var body: some View {
@@ -133,50 +140,92 @@ struct CameraBackButton: View {
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 44, height: 44)
-                .background(.black.opacity(0.35), in: Circle())
+                .background(.black.opacity(0.55), in: Circle())
         }
-        .accessibilityLabel(L10n.string("camera.back"))
+        .accessibilityLabel(copy.string("camera.back"))
     }
 }
 
-/// A round shutter.
+/// The shutter: a ring with an accent disc inside, as on the web.
 struct ShutterButton: View {
     let label: String
     var enabled = true
+    /// The ring. The disc is the accent.
+    var tint: Color = .white
     let action: () -> Void
+    @Environment(\.theme) private var theme
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: "camera")
-                .font(.system(size: 26, weight: .regular))
-                .foregroundStyle(.white)
-                .frame(width: 64, height: 64)
-                .background(.white.opacity(enabled ? 0.14 : 0), in: Circle())
-                .overlay(Circle().strokeBorder(.white.opacity(enabled ? 1 : 0.32), lineWidth: 4))
+            ZStack {
+                Circle().strokeBorder(tint.opacity(enabled ? 0.9 : 0.32), lineWidth: 3)
+                Circle().fill(theme.palette.accent.opacity(enabled ? 1 : 0.4)).padding(7)
+            }
+            .frame(width: 68, height: 68)
+            .contentShape(Circle())
         }
+        .buttonStyle(.plain)
         .disabled(!enabled)
         .accessibilityLabel(label)
     }
 }
 
-/// The captured image with Retake and Use this photo, as on the web.
+/// A quiet text action on a camera stage, such as "Upload instead".
+struct CameraTextButton: View {
+    let title: String
+    let systemImage: String
+    var tint: Color
+    let action: () -> Void
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: systemImage)
+                .font(theme.body(14, weight: .medium))
+                .foregroundStyle(tint)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// "Confirm before continuing": the photo outlined in blue, a short check to
+/// make, then Continue or Try again.
 struct CapturePreview: View {
+    @Environment(\.verificationCopy) private var copy
+    @Environment(\.theme) private var theme
     let image: Data
     let label: String
+    var retrying = false
+    var useLabel: String? = nil
+    var retakeLabel: String? = nil
+    /// The line under "Confirm before continuing".
+    var confirmBody: String? = nil
     let retake: () -> Void
     let use: () -> Void
 
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 16) {
             if let uiImage = UIImage(data: image) {
                 Image(uiImage: uiImage)
                     .resizable()
                     .scaledToFit()
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .accessibilityLabel(L10n.format("camera.preview", label))
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(theme.info, lineWidth: 2))
+                    .accessibilityLabel(copy.format("camera.preview", label))
             }
-            PrimaryButton(title: L10n.string("camera.use"), action: use)
-            SecondaryButton(title: L10n.string("camera.retake"), action: retake)
+            VStack(spacing: 4) {
+                Text(copy.string("confirm.title")).font(theme.body(19)).foregroundStyle(theme.palette.textPrimary)
+                Text(confirmBody ?? copy.string("confirm.body")).font(theme.body(13)).foregroundStyle(theme.faint)
+            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.bottom, 4)
+            .accessibilityElement(children: .combine)
+            PrimaryButton(title: retrying ? copy.string("camera.retry") : (useLabel ?? copy.string("camera.use")), action: use)
+            SecondaryButton(title: retakeLabel ?? (retrying ? copy.string("camera.retake_photo") : copy.string("camera.retake")), action: retake)
         }
     }
 }
@@ -199,6 +248,8 @@ struct CameraPhotoStage<Preview: View>: View {
     var ready = false
     var sourceAspect: Double = 3.0 / 4.0
     var hint: String?
+    /// Space kept clear above the bottom edge for the shutter and its actions.
+    var bottomReserve: CGFloat = 144
     @ViewBuilder var preview: () -> Preview
     @Environment(\.theme) private var theme
     @Environment(\.colorScheme) private var colorScheme
@@ -214,13 +265,13 @@ struct CameraPhotoStage<Preview: View>: View {
             let compact = size.width > size.height
             let railWidth = card ? max(0, (size.width - guide.width) / 2) : (size.width - frame.width) / 2
             ZStack {
-                Color.black
+                (card ? colors.cardBackground : Color.black)
                 preview().frame(width: frame.width, height: frame.height).clipped()
                 if card {
-                    // Opaque outside the guide, as the hosted flow's card mask (`CameraCapture.tsx`), so only the card area shows.
                     PhotoStageMask(guide: CGRect(x: (size.width - width) / 2, y: (size.height - height) / 2, width: width, height: height))
-                        .fill(.black, style: FillStyle(eoFill: true))
-                    RoundedRectangle(cornerRadius: 10).stroke(ready ? colors.success : .white.opacity(0.9), lineWidth: 2.5)
+                        .fill(colors.cardBackground, style: FillStyle(eoFill: true))
+                    CornerBrackets().stroke(ready ? colors.success : colors.cardForeground.opacity(0.9),
+                                            style: StrokeStyle(lineWidth: 3, lineCap: .round))
                         .frame(width: width, height: height)
                 }
                 if let hint {
@@ -229,10 +280,43 @@ struct CameraPhotoStage<Preview: View>: View {
                         .padding(8).background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 16))
                         .frame(width: CameraStageDimensions.availableWidth(compact ? railWidth : size.width, inset: compact ? 16 : 40))
                         .position(x: compact ? size.width - railWidth / 2 : size.width / 2,
-                                  y: compact ? size.height / 2 : size.height - geometry.safeAreaInsets.bottom - 144)
+                                  y: compact ? size.height / 2 : size.height - geometry.safeAreaInsets.bottom - bottomReserve)
                 }
             }
         }
+    }
+}
+
+/// The four corners of the card guide, as the web's frame draws them.
+struct CornerBrackets: Shape {
+    var length: CGFloat = 24
+    var radius: CGFloat = 10
+
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        let l = min(length, rect.width / 3, rect.height / 3)
+        let r = min(radius, l)
+        // Top left
+        p.move(to: CGPoint(x: rect.minX, y: rect.minY + l))
+        p.addLine(to: CGPoint(x: rect.minX, y: rect.minY + r))
+        p.addQuadCurve(to: CGPoint(x: rect.minX + r, y: rect.minY), control: CGPoint(x: rect.minX, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.minX + l, y: rect.minY))
+        // Top right
+        p.move(to: CGPoint(x: rect.maxX - l, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.maxX - r, y: rect.minY))
+        p.addQuadCurve(to: CGPoint(x: rect.maxX, y: rect.minY + r), control: CGPoint(x: rect.maxX, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + l))
+        // Bottom right
+        p.move(to: CGPoint(x: rect.maxX, y: rect.maxY - l))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - r))
+        p.addQuadCurve(to: CGPoint(x: rect.maxX - r, y: rect.maxY), control: CGPoint(x: rect.maxX, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.maxX - l, y: rect.maxY))
+        // Bottom left
+        p.move(to: CGPoint(x: rect.minX + l, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.minX + r, y: rect.maxY))
+        p.addQuadCurve(to: CGPoint(x: rect.minX, y: rect.maxY - r), control: CGPoint(x: rect.minX, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY - l))
+        return p
     }
 }
 

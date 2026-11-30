@@ -5,11 +5,19 @@ enum FlowError: LocalizedError {
     /// A step that needs the case was reached before one exists.
     case noCase
     case incompleteSelfie
+    case missingPassportIssuer
+    case idPhotoUploadUnavailable
+    case contactUnverified(ContactChannel)
 
-    var errorDescription: String? {
+    var errorDescription: String? { message(using: .application) }
+
+    func message(using copy: L10n) -> String {
         switch self {
-        case .noCase: L10n.string("status.no_case")
-        case .incompleteSelfie: L10n.string("selfie.too_few")
+        case .noCase: copy.string("status.no_case")
+        case .incompleteSelfie: copy.string("selfie.too_few")
+        case .missingPassportIssuer: copy.string("id.passport_issuer_required")
+        case .idPhotoUploadUnavailable: copy.string("documents.file_unavailable")
+        case let .contactUnverified(channel): copy.contact(channel).required
         }
     }
 }
@@ -26,34 +34,66 @@ final class FlowModel: ObservableObject {
         case ready
     }
 
+    enum MonitoringPreference: Equatable {
+        case unchanged, unconfirmed, withdrawing, withdrawn, withdrawalFailed
+    }
+
+    private struct SelfieUploadProgress {
+        let caseID: String
+        let photoIDs: [UUID]
+        var acknowledged = 0
+    }
+
+    @Published private(set) var monitoringPreference = MonitoringPreference.unchanged
     @Published private(set) var stage: Stage = .loading
     @Published var path: [FlowRoute] = []
     @Published private(set) var session: HostedSession?
+    @Published private(set) var copy = L10n.application
+    private(set) var messageLocale = L10n.application.language
     @Published private(set) var verificationCase: VerificationCase?
     @Published private(set) var statusError: String?
+    @Published private(set) var verifiedContacts: [ContactChannel: Bool] = [:]
     @Published private(set) var capturedItems: [AcceptedCapture] = []
     private(set) var mode: NavigationMode = .firstRun
     private(set) var entryDestination: EntryDestination = .consent
 
     let client: APIClient
+    private let installationStore: InstallationRecognitionStore
     private let onFinish: @MainActor (IdentifiedResult) -> Void
     private var launchHadCase = false
     private var finished = false
+    private var selfieUploadProgress: SelfieUploadProgress?
 
-    init(client: APIClient, onFinish: @escaping @MainActor (IdentifiedResult) -> Void) {
+    init(client: APIClient, installationStore: InstallationRecognitionStore = .shared, onFinish: @escaping @MainActor (IdentifiedResult) -> Void) {
         self.client = client
+        self.installationStore = installationStore
         self.onFinish = onFinish
     }
 
     var caseId: String? { verificationCase?.id ?? session?.caseId }
+    var requiredContacts: [ContactChannel] { ContactChannel.required(in: session?.requiredChecks ?? []) }
+    var consentVersion: String {
+        ConsentVersion.localized(language: copy.language, requiresPhone: requiredContacts.contains(.phone))
+    }
+    var availableLanguages: [String] { session?.flowTemplate?.availableLocales ?? ["en", "fr"] }
+
+    func templateMessage(_ field: KeyPath<HostedSession.FlowTemplate.Copy, String?>) -> String? {
+        let name = session?.branding?.displayName
+        let business = name.flatMap { $0.isEmpty ? nil : $0 } ?? copy.string("entry.brand_fallback")
+        return session?.flowTemplate?.message(field, locale: messageLocale, business: business)
+    }
 
     // MARK: Launch
 
     func load() async {
+        selfieUploadProgress = nil
         stage = .loading
         switch await Launch.load(using: client) {
         case let .success(state):
             session = state.session
+            if let template = state.session.flowTemplate {
+                applyLanguage(template.selectedLocale(preferredLanguages: Locale.preferredLanguages))
+            }
             mode = state.mode
             launchHadCase = state.session.caseId != nil
             switch state.route {
@@ -70,6 +110,16 @@ final class FlowModel: ObservableObject {
         }
     }
 
+    func selectLanguage(_ locale: String) {
+        guard stage == .ready, path.isEmpty, messageLocale != locale, availableLanguages.contains(locale) else { return }
+        applyLanguage(locale)
+    }
+
+    private func applyLanguage(_ locale: String) {
+        messageLocale = locale
+        copy = L10n(preferredLanguages: [locale])
+    }
+
     /// Entry's button.
     func begin() {
         switch entryDestination {
@@ -84,14 +134,107 @@ final class FlowModel: ObservableObject {
     func loadCase() async throws {
         guard let caseId else { throw FlowError.noCase }
         verificationCase = try await client.getCase(id: caseId)
+        verifiedContacts = [:]
+        for channel in requiredContacts {
+            _ = try await contactStatus(channel)
+        }
+    }
+
+    func contactStatus(_ channel: ContactChannel) async throws -> ContactStatus {
+        let status = try await client.contactStatus(channel)
+        try Task.checkCancellation()
+        verifiedContacts[channel] = status.verified
+        return status
+    }
+
+    func requestContactCode(_ channel: ContactChannel, destination: String) async throws -> ContactChallenge {
+        try await client.requestContactCode(channel, destination: destination)
+    }
+
+    func verifyContactCode(_ channel: ContactChannel, challengeId: String, code: String) async throws -> ContactStatus {
+        let sourcePath = path
+        let status = try await client.verifyContactCode(channel, challengeId: challengeId, code: code)
+        try requireCurrentOperation(sourcePath)
+        verifiedContacts[channel] = status.verified
+        guard status.verified else { throw FlowError.contactUnverified(channel) }
+        return status
+    }
+
+    func openContact(_ channel: ContactChannel) { go(channel.destination) }
+
+    func continueAfterContact(_ channel: ContactChannel) {
+        if path.dropLast().last == .review {
+            path.removeLast()
+        } else if channel == .email && requiredContacts.contains(.phone) {
+            go(.contactPhone)
+        } else {
+            go(.review)
+        }
     }
 
 
-    func consent() async throws {
+    func consent(recognizeInstallation: Bool = false, allowMonitoring: Bool = false) async throws {
         guard let session else { return }
-        try await client.recordConsent(scopes: FlowRouting.consentScopes(session))
-        verificationCase = try await client.getOrCreateCase(for: session)
-        path = [.checklist]
+        let sourcePath = path
+        let consentLanguage = copy.language
+        try await client.recordConsent(scopes: FlowRouting.consentScopes(session), version: consentVersion)
+        try requireCurrentOperation(sourcePath)
+        let record = try await client.getOrCreateCase(for: session)
+        try requireCurrentOperation(sourcePath)
+        verificationCase = record
+        if let scope = session.appInstallationSignalScope {
+            if recognizeInstallation {
+                if let token = try? await installationStore.token(scope: scope) {
+                    try requireCurrentOperation(sourcePath)
+                    // A storage or network problem may leave this optional signal unavailable.
+                    try? await client.recordInstallationRecognition(token: token, language: consentLanguage)
+                }
+            } else {
+                try? await installationStore.forget(scope: scope)
+                if session.caseId != nil {
+                    try? await client.removeInstallationRecognition()
+                }
+            }
+        }
+        try requireCurrentOperation(sourcePath)
+        if allowMonitoring && session.watchlistMonitoringOffered == true && session.watchlistMonitoringEnrolled != true {
+            do {
+                try await client.recordWatchlistMonitoringConsent(language: consentLanguage)
+                try requireCurrentOperation(sourcePath)
+                self.session?.watchlistMonitoringEnrolled = true
+            } catch {
+                try requireCurrentOperation(sourcePath)
+                monitoringPreference = .unconfirmed
+            }
+        }
+        try requireCurrentOperation(sourcePath)
+        path = [FlowRoute(FlowRouting.firstStepAfterConsent(caseStatus: record.status, session: session, mode: mode))]
+    }
+
+    var canWithdrawMonitoring: Bool {
+        switch monitoringPreference {
+        case .withdrawn: false
+        case .unchanged: session?.watchlistMonitoringEnrolled == true
+        case .unconfirmed, .withdrawing, .withdrawalFailed: true
+        }
+    }
+
+    func withdrawMonitoring() async {
+        guard canWithdrawMonitoring, monitoringPreference != .withdrawing else { return }
+        monitoringPreference = .withdrawing
+        do {
+            try await client.withdrawWatchlistMonitoringConsent()
+            session?.watchlistMonitoringEnrolled = false
+            monitoringPreference = .withdrawn
+        } catch {
+            monitoringPreference = .withdrawalFailed
+        }
+    }
+
+    func removeInstallationRecognition() async throws {
+        guard let scope = session?.appInstallationSignalScope else { return }
+        try await installationStore.forget(scope: scope)
+        try await client.removeInstallationRecognition()
     }
 
     /// The checklist reads the case, and the session too when resuming: a
@@ -106,11 +249,13 @@ final class FlowModel: ObservableObject {
         mode = FlowRouting.navigationMode(launchHadCase: launchHadCase, caseStatus: latest.status)
     }
 
+    var checklistDestination: Destination? {
+        guard let session, let verificationCase else { return nil }
+        return FlowRouting.checklistContinue(case: verificationCase, session: session, mode: mode)
+    }
+
     func continueFromChecklist() {
-        guard let session, let verificationCase,
-              let destination = FlowRouting.checklistContinue(case: verificationCase, session: session, mode: mode)
-        else { return }
-        go(destination)
+        if let checklistDestination { go(checklistDestination) }
     }
 
     /// A checklist row's Replace link after a change request.
@@ -132,17 +277,45 @@ final class FlowModel: ObservableObject {
         try await refetchAndComplete(.yourName)
     }
 
-    func saveIDDetails(dob: String, idType: String, idNumber: String) async throws {
-        try await save(.idDetails(dob: dob, idType: idType, idNumber: idNumber, idTypeDisplay: IDDetailsInput.label(for: idType)))
-        try await refetchAndComplete(.idDetails)
+    func saveIDDetails(dob: String, idType: String, idNumber: String, passportIssuer: String? = nil, idCountry: String? = nil) async throws {
+        let issuers = IDDetailsInput.passportIssuerOptions(session: session, idType: idType)
+        guard issuers.isEmpty || passportIssuer.map(issuers.contains) == true else { throw FlowError.missingPassportIssuer }
+        let sourcePath = path
+        let cameraRequested = canPhotographAfterIDDetails
+        try await save(.idDetails(dob: dob, idType: idType, idNumber: idNumber,
+                                  idTypeDisplay: IDDetailsInput.label(for: idType, country: idCountry),
+                                  passportIssuer: issuers.isEmpty ? nil : passportIssuer, idCountry: idCountry))
+        try requireCurrentOperation(sourcePath)
+        try await refetchAndComplete(.idDetails, cameraRequested: cameraRequested)
     }
 
-    func upload(docType: String, captureRole: String? = nil, data: Data, mimeType: String) async throws {
+    var canPhotographAfterIDDetails: Bool {
+        guard caseId != nil, let session else { return false }
+        return FlowRouting.cameraDocumentAfterIDDetails(session: session, mode: mode) != nil
+    }
+
+    func canUploadIDPhoto(_ type: String) -> Bool {
+        guard caseId != nil, let session, session.flowTemplate?.config?.allowIdPhotoUpload == true,
+              session.requiredDocuments.contains(type), session.requiredChecks.contains(CheckType.idDocument)
+        else { return false }
+        return DocType.isGovernmentIDPhoto(type)
+    }
+
+    func upload(docType: String, captureRole: String? = nil, data: Data, mimeType: String,
+                captureMethod: DocumentCaptureSource? = nil, uploadID: UUID? = nil, previewData: Data? = nil) async throws {
         guard let caseId else { throw FlowError.noCase }
-        try await client.uploadDocument(caseId: caseId, docType: docType, captureRole: captureRole, data: data, mimeType: mimeType)
+        if captureMethod == .fileUpload && (captureRole != nil || !canUploadIDPhoto(docType)) {
+            throw FlowError.idPhotoUploadUnavailable
+        }
+        try await client.uploadDocument(caseId: caseId, docType: docType, captureRole: captureRole, data: data, mimeType: mimeType,
+                                        captureMethod: captureMethod, uploadID: uploadID)
         guard !finished, !Task.isCancelled else { return }
         // The left/right liveness evidence is not an additional submission.
         guard docType != DocType.selfie || captureRole == SelfieRole.center else { return }
+        recordCapture(docType: docType, data: previewData ?? data, mimeType: previewData == nil ? mimeType : "image/jpeg")
+    }
+
+    private func recordCapture(docType: String, data: Data, mimeType: String) {
         let item = AcceptedCapture(docType: docType, data: data, mimeType: mimeType)
         if let index = capturedItems.firstIndex(where: { $0.docType == docType }) {
             capturedItems[index] = item
@@ -153,20 +326,33 @@ final class FlowModel: ObservableObject {
     }
 
     /// The three turn-challenge frames, centre last, then liveness and face match.
-    func uploadSelfie(_ frames: [String: Data], beforeAdvancing: @MainActor () -> Void = {}) async throws {
+    func uploadSelfie(_ frames: [String: CapturedPhoto], beforeAdvancing: @MainActor () -> Void = {}) async throws {
         let sourcePath = path
         try requireCurrentOperation(sourcePath)
         guard let caseId else { throw FlowError.noCase }
-        guard SelfieRole.all.allSatisfy({ frames[$0]?.isEmpty == false }) else {
+        guard let left = frames[SelfieRole.left], let right = frames[SelfieRole.right],
+              let center = frames[SelfieRole.center], !left.data.isEmpty, !right.data.isEmpty, !center.data.isEmpty,
+              ![left, right, center].contains(where: { $0.method == .fileUpload })
+        else {
             throw FlowError.incompleteSelfie
         }
-        let roles = [SelfieRole.left, SelfieRole.right, SelfieRole.center]
-        for role in SelfieRole.uploadOrder(of: roles) {
-            try await upload(docType: DocType.selfie, captureRole: role, data: frames[role]!, mimeType: "image/jpeg")
+        let captures = [(SelfieRole.left, left), (SelfieRole.right, right), (SelfieRole.center, center)]
+        let photoIDs = [left.uploadID, right.uploadID, center.uploadID]
+        if selfieUploadProgress?.caseID != caseId || selfieUploadProgress?.photoIDs != photoIDs {
+            selfieUploadProgress = SelfieUploadProgress(caseID: caseId, photoIDs: photoIDs)
+        }
+        let acknowledged = selfieUploadProgress?.acknowledged ?? 0
+        for (role, photo) in captures.dropFirst(acknowledged) {
+            try await client.uploadDocument(caseId: caseId, docType: DocType.selfie, captureRole: role,
+                                            data: photo.data, mimeType: "image/jpeg", captureMethod: photo.method,
+                                            uploadID: photo.uploadID)
             try requireCurrentOperation(sourcePath)
+            selfieUploadProgress?.acknowledged += 1
         }
         _ = try await client.runBiometricCheck(caseId: caseId)
         try requireCurrentOperation(sourcePath)
+        recordCapture(docType: DocType.selfie, data: center.data, mimeType: "image/jpeg")
+        selfieUploadProgress = nil
         // Let the retained screen leave its busy state before navigation.
         beforeAdvancing()
         completed(.selfie)
@@ -186,6 +372,12 @@ final class FlowModel: ObservableObject {
         let sourcePath = path
         try requireCurrentOperation(sourcePath)
         guard let caseId else { throw FlowError.noCase }
+        for channel in requiredContacts {
+            verifiedContacts[channel] = nil
+            let status = try await contactStatus(channel)
+            try requireCurrentOperation(sourcePath)
+            guard status.verified else { throw FlowError.contactUnverified(channel) }
+        }
         let address = reportOptIn ? email.trimmingCharacters(in: .whitespacesAndNewlines) : ""
         try await save(.reportDelivery(optIn: reportOptIn, email: address))
         try requireCurrentOperation(sourcePath)
@@ -215,7 +407,7 @@ final class FlowModel: ObservableObject {
     /// show on the screen and retry on the same interval.
     func pollStatus(every interval: Duration = .seconds(5)) async {
         guard let caseId else {
-            statusError = FlowError.noCase.errorDescription
+            statusError = FlowError.noCase.message(using: copy)
             return
         }
         while !Task.isCancelled {
@@ -258,6 +450,7 @@ final class FlowModel: ObservableObject {
     /// flow (a dead session) or was a cancellation.
     func message(for error: Error) -> String? {
         if error is CancellationError { return nil }
+        if let error = error as? FlowError { return error.message(using: copy) }
         if let apiError = error as? APIError {
             if let failure = IdentifiedError(apiError: apiError) {
                 finish(.failed(failure))
@@ -271,6 +464,7 @@ final class FlowModel: ObservableObject {
     private func finish(_ result: IdentifiedResult) {
         guard !finished else { return }
         finished = true
+        selfieUploadProgress = nil
         capturedItems.removeAll()
         onFinish(result)
     }
@@ -291,9 +485,18 @@ final class FlowModel: ObservableObject {
 
     /// Metadata saves refetch the session, so the next screen's guard sees
     /// the names and details just saved.
-    private func refetchAndComplete(_ screen: FlowScreen) async throws {
-        session = try await client.currentSession()
-        completed(screen)
+    private func refetchAndComplete(_ screen: FlowScreen, cameraRequested: Bool = false) async throws {
+        let sourcePath = path
+        let previousCaseId = caseId
+        let latest = try await client.currentSession()
+        try requireCurrentOperation(sourcePath)
+        session = latest
+        if cameraRequested, let previousCaseId, latest.caseId == previousCaseId, latest.consentRecorded == true,
+           let docType = FlowRouting.cameraDocumentAfterIDDetails(session: latest, mode: mode) {
+            go(.documents(startAt: docType, openCamera: true))
+        } else {
+            completed(screen)
+        }
     }
 
     private func go(_ destination: Destination) {

@@ -54,7 +54,14 @@ import IdentifiedTestSupport
     let request = try #require(transport.lastRequest)
     #expect(request.httpMethod == "POST")
     #expect(request.url?.path == "/api/v1/sessions/consent")
-    #expect(request.bodyString == #"{"scopes":["identity","biometric"],"version":"2026-09-04"}"#)
+    #expect(request.bodyString == #"{"scopes":["identity","biometric"],"version":"2026-11-23-native"}"#)
+}
+
+@Test func recordsConsentWithTheFrenchWordingVersion() async throws {
+    let transport = StubTransport(.json(201, ["data": ["id": "consent-fr"]]))
+    try await client(transport).recordConsent(scopes: ["identity"], version: ConsentVersion.localized(language: "fr"))
+    let request = try #require(transport.lastRequest)
+    #expect(request.bodyString == #"{"scopes":["identity"],"version":"2026-11-23-native-fr"}"#)
 }
 
 @Test func classifiesSessionFailures() {

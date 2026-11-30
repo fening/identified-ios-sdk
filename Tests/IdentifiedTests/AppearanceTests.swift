@@ -4,12 +4,13 @@ import Testing
 
 @Test func defaultsReproduceTheWebFlow() {
     let appearance = Appearance()
-    #expect(appearance.light.accent == Color(hex: 0xEF6D5B))
-    #expect(appearance.light.background == Color(hex: 0xFBFAF6))
-    #expect(appearance.dark.background == Color(hex: 0x102A28))
-    #expect(appearance.cornerRadius == 16)
+    #expect(appearance.light.accent == Color(hex: 0x5B7A31))
+    #expect(appearance.light.background == .white)
+    #expect(appearance.dark.accent == Color(hex: 0xA9C47F))
+    #expect(appearance.dark.background == Color(hex: 0x121310))
+    #expect(appearance.cornerRadius == 8)
     #expect(appearance.showsLockup)
-    #expect(appearance.colorScheme == .system)
+    #expect(appearance.colorScheme == .light)
     #expect(appearance.fontFamily == nil)
 }
 

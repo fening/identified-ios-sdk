@@ -1,5 +1,6 @@
 #if os(iOS)
 import Foundation
+import IdentifiedCore
 import Testing
 @testable import Identified
 
@@ -48,7 +49,7 @@ func dismissedCardCameraIgnoresDelayedPhoto(failing: Bool) async {
     let model = CardCameraModel(environment: .init(makeSource: { _ in source }, needsPermission: false)) { _ in captures += 1 }
     model.setViewSize(CGSize(width: 390, height: 844))
     await model.start()
-    let capture = Task { await model.capture() }
+    let capture = Task { await model.capture(method: .manual) }
     await source.photos.waitForRequests(1)
     #expect(model.capturing)
     model.stop()
@@ -62,23 +63,23 @@ func dismissedCardCameraIgnoresDelayedPhoto(failing: Bool) async {
 @MainActor @Test(arguments: [false, true])
 func staleCardPhotoCannotAffectReopenedCamera(failing: Bool) async {
     let source = DelayedCardPhotoSource()
-    var captures = 0
-    let model = CardCameraModel(environment: .init(makeSource: { _ in source }, needsPermission: false)) { _ in captures += 1 }
+    var methods: [DocumentCaptureSource] = []
+    let model = CardCameraModel(environment: .init(makeSource: { _ in source }, needsPermission: false)) { methods.append($0.method) }
     model.setViewSize(CGSize(width: 390, height: 844))
     await model.start()
-    let stale = Task { await model.capture() }
+    let stale = Task { await model.capture(method: .automatic) }
     await source.photos.waitForRequests(1)
     model.stop()
     await model.start()
-    let current = Task { await model.capture() }
+    let current = Task { await model.capture(method: .manual) }
     await source.photos.waitForRequests(2)
     await source.photos.release(0, failing: failing)
     await stale.value
-    #expect(captures == 0)
+    #expect(methods.isEmpty)
     #expect(model.capturing && model.camera.state == .running)
     await source.photos.release(1)
     await current.value
-    #expect(captures == 1)
+    #expect(methods == [.manual])
     #expect(!model.capturing && model.camera.state == .idle)
 }
 #endif

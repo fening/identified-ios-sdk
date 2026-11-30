@@ -11,9 +11,9 @@ final class SelfieCameraModel: ObservableObject {
     let camera: CameraSession
     private var cameraChanges: AnyCancellable?
     private let engine = SelfieCaptureEngine()
-    private let onComplete: @MainActor ([String: Data]) -> Void
+    private let onComplete: @MainActor ([String: CapturedPhoto]) -> Void
 
-    init(environment: CaptureEnvironment, onComplete: @escaping @MainActor ([String: Data]) -> Void) {
+    init(environment: CaptureEnvironment, onComplete: @escaping @MainActor ([String: CapturedPhoto]) -> Void) {
         camera = CameraSession(environment: environment, position: .front)
         self.onComplete = onComplete
         cameraChanges = camera.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
@@ -65,13 +65,14 @@ final class SelfieCameraModel: ObservableObject {
 /// `FluidTurnChallenge.tsx` full screen: the preview in a circle, the hint
 /// under it, the countdown, the pose stepper, and the timed fallback.
 struct SelfieCameraView: View {
+    @Environment(\.verificationCopy) private var copy
     let close: () -> Void
     @StateObject private var model: SelfieCameraModel
     @EnvironmentObject private var flow: FlowModel
     @Environment(\.theme) private var theme
     @State private var savedBrightness: CGFloat?
 
-    init(environment: CaptureEnvironment, onComplete: @escaping @MainActor ([String: Data]) -> Void, close: @escaping () -> Void) {
+    init(environment: CaptureEnvironment, onComplete: @escaping @MainActor ([String: CapturedPhoto]) -> Void, close: @escaping () -> Void) {
         self.close = close
         _model = StateObject(wrappedValue: SelfieCameraModel(environment: environment, onComplete: onComplete))
     }
@@ -108,7 +109,7 @@ struct SelfieCameraView: View {
         return GeometryReader { geometry in
             ZStack {
                 SelfieCameraStage(
-                    presentation: SelfiePresentation.from(output: output),
+                    presentation: SelfiePresentation.from(output: output, copy: copy),
                     sourceAspect: model.sourceAspect,
                     safeArea: safeArea
                 ) {
@@ -125,10 +126,10 @@ struct SelfieCameraView: View {
                     Spacer()
                     if model.camera.state != .denied && model.camera.state != .failed {
                         if output?.mode == .timedWaiting {
-                            PrimaryButton(title: L10n.string("selfie.timed.start")) { model.startTimed() }
+                            PrimaryButton(title: copy.string("selfie.timed.start")) { model.startTimed() }
                                 .frame(maxWidth: 280).padding(.horizontal, 20)
                         } else if output?.update?.shutterAvailable == true {
-                            ShutterButton(label: L10n.string("selfie.shutter")) { model.pressShutter() }
+                            ShutterButton(label: copy.string("selfie.shutter")) { model.pressShutter() }
                                 .frame(maxWidth: .infinity, alignment: geometry.size.width > geometry.size.height ? .trailing : .center)
                                 .padding(.horizontal, 24)
                         }
@@ -156,25 +157,26 @@ struct SelfiePresentation {
     /// Explicit timed progress is not a claim that any detected pose is good.
     var timedProgress: Double? = nil
     var showsPoseChips = true
+    var copy: L10n = .application
 
-    static func from(output: SelfieCaptureEngine.Output?) -> SelfiePresentation {
+    static func from(output: SelfieCaptureEngine.Output?, copy: L10n = .application) -> SelfiePresentation {
         let phase = output?.phase ?? .position
         let update = output?.update
         var value = SelfiePresentation(phase: phase, status: update?.status ?? .noFace,
                                       yaw: update?.yaw ?? 0, countdown: update?.countdown,
                                       sweep: update?.sweep ?? 0, distanceLevel: update?.distanceLevel ?? 2,
-                                      fillLight: output?.dark == true)
-        if output == nil { value.hintOverride = L10n.string("selfie.hint.preparing") }
+                                      fillLight: output?.dark == true, copy: copy)
+        if output == nil { value.hintOverride = copy.string("selfie.hint.preparing") }
         if let output, output.mode != .challenge {
             value.showsPoseChips = false
             if output.mode == .timed {
                 value.timedProgress = min(1, max(0, output.timedProgress))
                 value.sweep = value.timedProgress ?? 0
             }
-            value.hintOverride = output.mode == .timedWaiting ? L10n.string("selfie.timed.ready")
-                : output.timedProgress < 0.4 ? L10n.string("selfie.timed.left")
-                : output.timedProgress < 0.55 ? L10n.string("selfie.timed.center")
-                : L10n.string("selfie.timed.right")
+            value.hintOverride = output.mode == .timedWaiting ? copy.string("selfie.timed.ready")
+                : output.timedProgress < 0.4 ? copy.string("selfie.timed.left")
+                : output.timedProgress < 0.55 ? copy.string("selfie.timed.center")
+                : copy.string("selfie.timed.right")
         }
         return value
     }
@@ -187,7 +189,7 @@ struct SelfiePresentation {
     var frontDone: Bool { phase != .position }
     var turn: Double { min(1, max(0, phase == .left ? -yaw / TurnChallenge.side : phase == .right ? yaw / TurnChallenge.side : 0)) }
     var reached: Bool { good && turn >= 1 }
-    var hint: String { hintOverride ?? SelfieHint.text(phase: phase, status: status, yaw: yaw) }
+    var hint: String { hintOverride ?? SelfieHint.text(phase: phase, status: status, yaw: yaw, copy: copy) }
     var direction: String {
         if let timedProgress {
             return timedProgress < 0.4 ? "left" : timedProgress < 0.55 ? "center" : "right"
@@ -253,6 +255,7 @@ enum CameraFaceGuideAssets {
 /// This is the same stage used by the live camera and window-attached snapshot tests.
 /// Preview fits the full source; the raised circular window is exposed by the scrim.
 struct SelfieCameraStage<Preview: View>: View {
+    @Environment(\.verificationCopy) private var copy
     let presentation: SelfiePresentation
     var sourceAspect: Double = 0.75
     var safeArea = EdgeInsets()
@@ -284,7 +287,10 @@ struct SelfieCameraStage<Preview: View>: View {
                 }
                 .fill(presentation.fillLight ? Color.white : Color.black,
                       style: FillStyle(eoFill: true))
-                Circle().stroke(ring.opacity(presentation.aligned ? 0.95 : 0.4), lineWidth: size.width / 100)
+                // Four arcs split at the diagonals. While the head turns, the arc on
+                // that side gives way to tick marks that fill as the turn completes.
+                SplitRing(hiding: presentation.direction == "left" || presentation.direction == "right" ? presentation.direction : nil)
+                    .stroke(ring.opacity(presentation.aligned ? 0.95 : 0.5), style: StrokeStyle(lineWidth: max(2, size.width / 160), lineCap: .round))
                     .frame(width: r * 2, height: r * 2).position(center)
                 if presentation.direction == "left" || presentation.direction == "right" {
                     turnDashes(radius: r, center: center)
@@ -329,7 +335,7 @@ struct SelfieCameraStage<Preview: View>: View {
                     .position(x: hintFrame.midX, y: hintFrame.midY)
                 if presentation.phase == .done {
                     Color.black.opacity(0.55)
-                    Text(L10n.string("selfie.hint.done"))
+                    Text(copy.string("selfie.hint.done"))
                         .font(theme.body(18, weight: .bold)).foregroundStyle(.white)
                 }
             }
@@ -343,15 +349,19 @@ struct SelfieCameraStage<Preview: View>: View {
             left ? $0 / 0.4 : ($0 - 0.55) / 0.45
         } ?? (presentation.good ? presentation.turn : 0)
         return Canvas { context, _ in
-            for index in 0..<25 {
-                let fraction = Double(index) / 24
-                let angle = (-36 + 72 * fraction) * Double.pi / 180
+            let count = 22
+            for index in 0..<count {
+                let fraction = Double(index) / Double(count - 1)
+                // Fill from the top of the arc down, as the web's ticks do.
+                let angle = (-37 + 74 * fraction) * Double.pi / 180
                 let x = cos(angle) * (left ? -1 : 1)
                 let y = sin(angle)
                 var dash = Path()
-                dash.move(to: CGPoint(x: center.x + x * radius * 0.88, y: center.y + y * radius * 0.88))
-                dash.addLine(to: CGPoint(x: center.x + x * radius * 0.98, y: center.y + y * radius * 0.98))
-                context.stroke(dash, with: .color(.white.opacity(progress > 0 && fraction <= progress ? 1 : 0.32)), lineWidth: 1.5)
+                dash.move(to: CGPoint(x: center.x + x * radius * 0.93, y: center.y + y * radius * 0.93))
+                dash.addLine(to: CGPoint(x: center.x + x * radius * 1.07, y: center.y + y * radius * 1.07))
+                let filled = progress > 0 && fraction <= progress
+                context.stroke(dash, with: .color(.white.opacity(filled ? 1 : 0.4)),
+                               style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
             }
         }.accessibilityHidden(true)
     }
@@ -378,7 +388,7 @@ struct SelfieCameraStage<Preview: View>: View {
                     .frame(width: poseBadgeSize, height: poseBadgeSize)
                     .background(done ? colors.positive : .clear, in: Circle())
                     .overlay(Circle().stroke(done ? colors.positive : active == i ? colors.success : .white.opacity(0.45), lineWidth: 1))
-                Text([L10n.string("selfie.pose.front"), L10n.string("selfie.pose.left"), L10n.string("selfie.pose.right")][i])
+                Text([copy.string("selfie.pose.front"), copy.string("selfie.pose.left"), copy.string("selfie.pose.right")][i])
                     .font(theme.body(12, weight: .semibold))
                     .foregroundStyle(done ? colors.success : active == i ? .white : .white.opacity(0.55))
             }
@@ -390,7 +400,7 @@ struct SelfieCameraStage<Preview: View>: View {
             if let countdown = presentation.countdown {
                 Text("\(countdown)").font(theme.body(30, weight: .semibold))
                     .foregroundStyle(presentation.fillLight ? colors.positive : .white)
-                    .accessibilityLabel(L10n.format("selfie.countdown", countdown))
+                    .accessibilityLabel(copy.format("selfie.countdown", countdown))
             } else {
                 Text(presentation.hint).font(theme.body(16, weight: .semibold))
                     .foregroundStyle(.white).multilineTextAlignment(.center)
@@ -406,17 +416,38 @@ struct SelfieCameraStage<Preview: View>: View {
                                 .frame(width: 4, height: CGFloat(2 + bar * 4))
                         }
                     }.accessibilityHidden(true)
-                    Text(presentation.status == .far ? L10n.string("selfie.too_far") : L10n.string("selfie.too_close"))
+                    Text(presentation.status == .far ? copy.string("selfie.too_far") : copy.string("selfie.too_close"))
                         .font(theme.body(13, weight: .semibold))
                 }.foregroundStyle(colors.warning).padding(.horizontal, 12).padding(.vertical, 5)
                     .background(.black.opacity(0.55), in: Capsule())
             }
             if presentation.fillLight {
-                Text(L10n.string("selfie.low_light")).font(theme.body(13, weight: .medium))
+                Text(copy.string("selfie.low_light")).font(theme.body(13, weight: .medium))
                     .foregroundStyle(.white).multilineTextAlignment(.center)
                     .padding(8).background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 16))
             }
         }.frame(maxWidth: .infinity)
+    }
+}
+
+/// The selfie ring as four arcs with gaps at the diagonals. `hiding` drops
+/// the "left" or "right" arc while its tick marks are shown.
+struct SplitRing: Shape {
+    var hiding: String?
+
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        let radius = min(rect.width, rect.height) / 2
+        // Degrees clockwise from three o'clock: right, bottom, left, top.
+        let arcs: [(String, Double)] = [("right", 0), ("bottom", 90), ("left", 180), ("top", 270)]
+        for (side, middle) in arcs where side != hiding {
+            let start = (middle - 34) * Double.pi / 180
+            // A fresh subpath per arc, so no line joins one arc to the next.
+            p.move(to: CGPoint(x: center.x + radius * cos(start), y: center.y + radius * sin(start)))
+            p.addArc(center: center, radius: radius, startAngle: .degrees(middle - 34), endAngle: .degrees(middle + 34), clockwise: false)
+        }
+        return p
     }
 }
 #endif

@@ -5,8 +5,8 @@ import Foundation
 /// SDK bundle, so integrators do not need UIAppFonts entries in their app.
 enum BundledFonts {
     static let names = [
-        "IdentifiedDMSans-Regular", "IdentifiedDMSans-Medium", "IdentifiedDMSans-SemiBold", "IdentifiedDMSans-Bold",
-        "IdentifiedOutfit-Medium", "IdentifiedOutfit-SemiBold", "IdentifiedOutfit-Bold",
+        "IdentifiedFigtree-Light", "IdentifiedFigtree-Regular", "IdentifiedFigtree-Medium",
+        "IdentifiedFigtree-SemiBold", "IdentifiedFigtree-Bold",
     ]
 
     static let register: Void = {

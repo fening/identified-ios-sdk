@@ -1,10 +1,12 @@
 import Foundation
 
-/// The consent wording version recorded with every consent. Mirrors
-/// `CONSENT_VERSION` in `frontend/src/lib/consentApi.ts`: when the consent copy
-/// changes on any platform, bump it on web, iOS and Android together.
+/// Records the native consent wording and language shown to the applicant.
 package enum ConsentVersion {
-    package static let current = "2026-09-04"
+    package static let current = "2026-11-23-native"
+
+    package static func localized(language: String, requiresPhone: Bool = false) -> String {
+        current + (language == "fr" ? "-fr" : "") + (requiresPhone ? "-phone" : "")
+    }
 }
 
 /// `model.DocType*` on the backend.
@@ -14,6 +16,31 @@ package enum DocType {
     package static let licenseBack = "license_back"
     package static let selfie = "selfie"
     package static let proofOfAddress = "proof_of_address"
+
+    package static func isGovernmentIDPhoto(_ type: String) -> Bool {
+        type == governmentId || type == licenseFront || type == licenseBack
+    }
+}
+
+package enum DocumentCaptureSource: String, Sendable {
+    case automatic = "camera_auto"
+    case manual = "camera_manual"
+    case fileUpload = "file_upload"
+}
+
+package struct CapturedPhoto: Equatable, Sendable {
+    package let uploadID = UUID()
+    package let data: Data
+    package let method: DocumentCaptureSource
+    package let mimeType: String
+    package let previewData: Data?
+
+    package init(data: Data, method: DocumentCaptureSource, mimeType: String = "image/jpeg", previewData: Data? = nil) {
+        self.data = data
+        self.method = method
+        self.mimeType = mimeType
+        self.previewData = previewData
+    }
 }
 
 /// `model.CheckType*` on the backend.
@@ -22,6 +49,8 @@ package enum CheckType {
     package static let biometricLiveness = "biometric_liveness"
     package static let biometricFaceMatch = "biometric_face_match"
     package static let backgroundScreening = "background_screening"
+    package static let contactEmail = "contact_email"
+    package static let contactPhone = "contact_phone"
 }
 
 /// `model.CaseStatus*` on the backend.

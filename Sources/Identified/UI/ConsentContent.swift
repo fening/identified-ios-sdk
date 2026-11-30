@@ -9,101 +9,116 @@ struct ConsentSection: Equatable, Identifiable {
 
 /// The sections of `Consent.tsx`, built from what this session collects.
 enum ConsentContent {
-    static func brand(_ session: HostedSession) -> String {
-        session.branding?.displayName.flatMap { $0.isEmpty ? nil : $0 } ?? L10n.string("consent.brand_fallback")
+    static func brand(_ session: HostedSession, copy: L10n = .application) -> String {
+        session.branding?.displayName.flatMap { $0.isEmpty ? nil : $0 } ?? copy.string("consent.brand_fallback")
     }
 
-    static func sections(_ session: HostedSession) -> [ConsentSection] {
-        let brand = brand(session)
+    static func sections(_ session: HostedSession, copy: L10n = .application) -> [ConsentSection] {
+        let brand = brand(session, copy: copy)
         // Opens a sentence, so "this business" becomes "This business" (the web leaves it lowercase).
         let sentenceBrand = brand.prefix(1).uppercased() + brand.dropFirst()
         let flags = Flags(session)
         var sections: [ConsentSection] = []
 
-        let labels = session.requiredDocuments.map(DocLabel.text).joined(separator: ", ")
+        let labels = session.requiredDocuments.map { DocLabel.text($0, copy: copy) }.joined(separator: ", ")
         let collected = labels.isEmpty
-            ? L10n.string("consent.collect.none")
-            : labels + (flags.biometric ? L10n.string("consent.collect.liveness") : "") + L10n.string("consent.collect.tail")
+            ? copy.string("consent.collect.none")
+            : labels + (flags.biometric ? copy.string("consent.collect.liveness") : "") + copy.string("consent.collect.tail")
         sections.append(ConsentSection(
-            title: L10n.string("consent.collect.title"),
+            title: copy.string("consent.collect.title"),
             body: collected,
-            more: [L10n.string("consent.collect.more1"), L10n.string("consent.collect.more2")]
-                + (flags.proofOfAddress ? [L10n.string("consent.collect.more3")] : [])
+            more: [copy.string("consent.collect.more1"), copy.string("consent.collect.more2")]
+                + (flags.proofOfAddress ? [copy.string("consent.collect.more3")] : [])
         ))
+
+        if session.requiredChecks.contains(CheckType.contactEmail) {
+            sections.append(ConsentSection(
+                title: copy.string("consent.contact.title"), body: copy.string("consent.contact.body"),
+                more: [copy.string("consent.contact.more")]
+            ))
+        }
+
+        if session.requiredChecks.contains(CheckType.contactPhone) {
+            sections.append(ConsentSection(
+                title: copy.string("consent.phone.title"), body: copy.string("consent.phone.body"),
+                more: [copy.string("consent.phone.more")]
+            ))
+        }
 
         if flags.biometric {
             sections.append(ConsentSection(
-                title: L10n.string("consent.biometric.title"),
-                body: L10n.string("consent.biometric.body"),
-                more: [L10n.string("consent.biometric.more1"), L10n.string("consent.biometric.more2"), L10n.string("consent.biometric.more3")]
+                title: copy.string("consent.biometric.title"),
+                body: copy.string("consent.biometric.body"),
+                more: [copy.string("consent.biometric.more1"), copy.string("consent.biometric.more2"), copy.string("consent.biometric.more3")]
             ))
         }
 
         if flags.background {
             sections.append(ConsentSection(
-                title: L10n.string("consent.background.title"),
-                body: L10n.string("consent.background.body"),
+                title: copy.string("consent.background.title"),
+                body: copy.string("consent.background.body"),
                 more: [
-                    L10n.string("consent.background.more1"), L10n.string("consent.background.more2"),
-                    L10n.string("consent.background.more3"), L10n.string("consent.background.more4"),
-                    L10n.string("consent.background.more5"),
+                    copy.string("consent.background.more1"), copy.string("consent.background.more2"),
+                    copy.string("consent.background.more3"), copy.string("consent.background.more4"),
+                    copy.string("consent.background.more5"),
                 ]
             ))
         }
 
         sections.append(ConsentSection(
-            title: L10n.string("consent.review.title"),
-            body: L10n.string("consent.review.body"),
-            more: [L10n.string("consent.review.more1"), L10n.string("consent.review.more2")]
-                + (flags.background ? [L10n.string("consent.review.more3")] : [])
-                + [L10n.format("consent.review.more4", brand)]
+            title: copy.string("consent.review.title"),
+            body: copy.string("consent.review.body"),
+            more: [copy.string("consent.review.more1"), copy.string("consent.review.more2")]
+                + (flags.background ? [copy.string("consent.review.more3")] : [])
+                + [copy.format("consent.review.more4", brand)]
         ))
 
-        let andBackground = flags.background ? L10n.string("consent.use.and_background") : ""
+        let andBackground = flags.background ? copy.string("consent.use.and_background") : ""
         sections.append(ConsentSection(
-            title: L10n.string("consent.use.title"),
-            body: L10n.format("consent.use.body", andBackground, brand, brand),
-            more: [L10n.format("consent.use.more1", brand), L10n.string("consent.use.more2"), L10n.string("consent.use.more3")]
+            title: copy.string("consent.use.title"),
+            body: copy.format("consent.use.body", andBackground, brand, brand),
+            more: [copy.format("consent.use.more1", brand), copy.format("consent.use.more4", brand),
+                   copy.string("consent.use.more2"), copy.string("consent.use.more3")]
         ))
 
         sections.append(ConsentSection(
-            title: L10n.string("consent.protection.title"),
-            body: L10n.string("consent.protection.body"),
+            title: copy.string("consent.protection.title"),
+            body: copy.string("consent.protection.body"),
             more: [
-                L10n.string("consent.protection.more1"), L10n.string("consent.protection.more2"),
-                L10n.string("consent.protection.more3"), L10n.string("consent.protection.more4"),
+                copy.string("consent.protection.more1"), copy.string("consent.protection.more2"),
+                copy.string("consent.protection.more3"), copy.string("consent.protection.more4"),
             ]
         ))
 
         sections.append(ConsentSection(
-            title: L10n.string("consent.retention.title"),
-            body: L10n.string("consent.retention.body"),
+            title: copy.string("consent.retention.title"),
+            body: copy.string("consent.retention.body"),
             more: [
-                L10n.string("consent.retention.more1"),
-                L10n.format("consent.retention.more2", sentenceBrand, sentenceBrand, brand),
-                L10n.string("consent.retention.more3"),
+                copy.string("consent.retention.more1"),
+                copy.format("consent.retention.more2", sentenceBrand, sentenceBrand, brand),
+                copy.string("consent.retention.more3"),
             ]
         ))
 
         sections.append(ConsentSection(
-            title: L10n.string("consent.rights.title"),
-            body: L10n.string("consent.rights.body"),
+            title: copy.string("consent.rights.title"),
+            body: copy.string("consent.rights.body"),
             more: [
-                L10n.format("consent.rights.more1", brand), L10n.format("consent.rights.more2", brand, brand),
-                L10n.string("consent.rights.more3"), L10n.format("consent.rights.more4", brand),
+                copy.format("consent.rights.more1", brand), copy.format("consent.rights.more2", brand, brand),
+                copy.string("consent.rights.more3"), copy.format("consent.rights.more4", brand),
             ]
         ))
         return sections
     }
 
     /// "identity and biometric data", for the agreement line.
-    static func agreedData(_ session: HostedSession) -> String {
+    static func agreedData(_ session: HostedSession, copy: L10n = .application) -> String {
         let flags = Flags(session)
-        let items = [L10n.string("consent.data.identity")]
-            + (flags.biometric ? [L10n.string("consent.data.biometric")] : [])
-            + (flags.background ? [L10n.string("consent.data.background")] : [])
-        guard let last = items.last, items.count > 1 else { return L10n.format("consent.data.one", items[0]) }
-        return L10n.format("consent.data.many", items.dropLast().joined(separator: ", "), last)
+        let items = [copy.string("consent.data.identity")]
+            + (flags.biometric ? [copy.string("consent.data.biometric")] : [])
+            + (flags.background ? [copy.string("consent.data.background")] : [])
+        guard let last = items.last, items.count > 1 else { return copy.format("consent.data.one", items[0]) }
+        return copy.format("consent.data.many", items.dropLast().joined(separator: ", "), last)
     }
 
     private struct Flags {

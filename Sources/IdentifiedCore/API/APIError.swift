@@ -5,6 +5,7 @@ package enum APIError: Error, Equatable, Sendable {
     case http(status: Int, message: String)
     /// A 422 refusal of a proof of address. `exhausted` means no more attempts.
     case documentRefused(message: String, exhausted: Bool)
+    case invalidIDPhoto
     /// The request never got an HTTP response.
     case transport(String)
     /// A 2xx response the client could not decode.
@@ -14,6 +15,8 @@ package enum APIError: Error, Equatable, Sendable {
         switch self {
         case let .http(_, message), let .documentRefused(message, _), let .transport(message), let .decoding(message):
             return message
+        case .invalidIDPhoto:
+            return "Upload a valid JPEG or PNG image."
         }
     }
 

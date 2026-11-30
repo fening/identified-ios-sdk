@@ -43,7 +43,7 @@ struct FlowScaffold<Content: View, Footer: View>: View {
         VStack(spacing: 0) {
             FlowHeader(showsLockup: showsLockup, allowsBack: allowsBack, onBack: onBack)
             if let position {
-                StepBar(position: position).padding(.horizontal, 20).padding(.top, 8)
+                StepBar(position: position).padding(.horizontal, 24).padding(.top, 12)
             }
             // Content flows from the top at its natural height and scrolls when it exceeds
             // the viewport. It is never stretched to the viewport or centred in it.
@@ -51,29 +51,28 @@ struct FlowScaffold<Content: View, Footer: View>: View {
                 VStack(alignment: .leading, spacing: 0) {
                     if let title {
                         Text(title)
-                            .font(theme.heading(compactTitle ? 22 : 30)).tracking(-0.5)
+                            .font(theme.heading(compactTitle ? 21 : 25)).tracking(-0.1)
                             .foregroundStyle(theme.palette.textPrimary)
                             .accessibilityAddTraits(.isHeader)
                     }
                     if let subtitle {
-                        BodyText(subtitle, secondary: true).lineSpacing(4).padding(.top, 10)
+                        BodyText(subtitle, secondary: true, size: 15).lineSpacing(3).padding(.top, 10)
                     }
-                    content().padding(.top, title == nil && subtitle == nil ? 0 : (compactTitle ? 16 : 28))
+                    content().padding(.top, title == nil && subtitle == nil ? 0 : (compactTitle ? 16 : 20))
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 20)
-                .padding(.top, compactTitle ? 16 : 28)
+                .padding(.horizontal, 24)
+                .padding(.top, compactTitle ? 12 : 16)
                 .padding(.bottom, 24)
             }
             .scrollDismissesKeyboard(.interactively)
             if hasFooter && showsFooter {
+                // A plain white foot, as on the web: the pill sits on the page.
                 VStack(spacing: 10, content: footer)
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, 24)
                     .padding(.top, 12)
                     .padding(.bottom, 16)
-                    .background(.ultraThinMaterial)
-                    .background(theme.palette.background.opacity(0.85))
-                    .overlay(alignment: .top) { theme.palette.border.frame(height: 1) }
+                    .background(theme.palette.background)
                     .accessibilityIdentifier("identified.flow.footer")
             }
         }
@@ -82,7 +81,7 @@ struct FlowScaffold<Content: View, Footer: View>: View {
 
     private var position: StepPosition? {
         guard let step, let session = flow.session else { return nil }
-        return FlowRules.position(of: step, requiredDocuments: session.requiredDocuments, collectName: FlowRules.collectsName(session))
+        return FlowRules.position(of: step, requiredDocuments: session.requiredDocuments, collectName: FlowRules.collectsName(session), requiredChecks: session.requiredChecks)
     }
 }
 
@@ -106,6 +105,7 @@ enum BrandMarkAsset {
 
 /// The shell owns the native hit areas; its glyphs retain the web dimensions.
 struct FlowHeader: View {
+    @Environment(\.verificationCopy) private var copy
     var showsLockup = true
     var allowsBack = true
     var onBack: (() -> Void)?
@@ -113,7 +113,7 @@ struct FlowHeader: View {
     @Environment(\.theme) private var theme
 
     private var canGoBack: Bool {
-        allowsBack && (onBack != nil || flow.path.last?.showsBack == true)
+        allowsBack && (onBack != nil || flow.path.last?.showsBack(pathDepth: flow.path.count) == true)
     }
 
     var body: some View {
@@ -125,7 +125,7 @@ struct FlowHeader: View {
                     Image(systemName: "chevron.left").font(.system(size: 17, weight: .regular))
                         .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
-                .accessibilityLabel(L10n.string("camera.back"))
+                .accessibilityLabel(copy.string("camera.back"))
                 .padding(.leading, -12)
             }
             if showsLockup && theme.appearance.showsLockup {
@@ -134,7 +134,7 @@ struct FlowHeader: View {
                         Image(uiImage: mark).renderingMode(.original)
                             .resizable().scaledToFit().frame(width: 16, height: 16)
                     }
-                    Text(verbatim: "identified.cc").font(theme.heading(13)).tracking(-0.2)
+                    Text(verbatim: "identified.cc").font(theme.body(13, weight: .medium))
                 }
                 .accessibilityHidden(true)
             }
@@ -143,7 +143,7 @@ struct FlowHeader: View {
                 Image(systemName: "xmark").font(.system(size: 15, weight: .regular))
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }
-            .accessibilityLabel(L10n.string("flow.close"))
+            .accessibilityLabel(copy.string("flow.close"))
             .padding(.trailing, -12)
         }
         // Keep the web's 24pt header line. The un-clipped 44pt button
@@ -151,12 +151,14 @@ struct FlowHeader: View {
         .frame(height: 24)
         .buttonStyle(.plain)
         .foregroundStyle(theme.palette.textSecondary)
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 24)
+        .padding(.top, 8)
         .accessibilityIdentifier("identified.flow.header")
     }
 }
 
 private struct StepBar: View {
+    @Environment(\.verificationCopy) private var copy
     let position: StepPosition
     @Environment(\.theme) private var theme
 
@@ -167,26 +169,24 @@ private struct StepBar: View {
                 let width = max(0, (geometry.size.width - CGFloat(count - 1) * 6) / CGFloat(count))
                 HStack(spacing: 6) {
                     ForEach(0..<count, id: \.self) { index in
-                        Capsule().fill(theme.palette.border)
+                        Capsule().fill(theme.lilacBadge)
                             .overlay(alignment: .leading) {
                                 if index < position.step {
-                                    LinearGradient(colors: [theme.palette.accent, theme.progressEnd], startPoint: .leading, endPoint: .trailing)
-                                        .frame(width: geometry.size.width)
-                                        .offset(x: -CGFloat(index) * (width + 6))
+                                    theme.progressEnd
                                 }
                             }
-                            .frame(width: width, height: 6)
+                            .frame(width: width, height: 4)
                             .clipShape(Capsule())
                     }
                 }
             }
-            .frame(height: 6)
-            Text(StepLabel.text(position).uppercased())
+            .frame(height: 4)
+            Text(StepLabel.text(position, copy: copy).uppercased())
                 .font(theme.body(11, weight: .medium)).tracking(1.3)
                 .foregroundStyle(theme.palette.textSecondary)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(StepLabel.text(position))
+        .accessibilityLabel(StepLabel.text(position, copy: copy))
     }
 }
 #endif

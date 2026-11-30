@@ -53,7 +53,7 @@ private func engine(_ faces: ScriptedFaces) -> SelfieCaptureEngine {
     faces.next = face()
     let engine = engine(faces)
     for tick in 0...50 { _ = engine.process(source, at: Double(tick) / 10) }
-    let jpeg = try #require(engine.capturedFrames()[SelfieRole.center])
+    let jpeg = try #require(engine.capturedFrames()[SelfieRole.center]?.data)
     let image = try #require(CIImage(data: jpeg))
     #expect(image.extent.width == 720 && image.extent.height == 1280)
     let decoded = CameraFrame(image: image)
@@ -92,7 +92,8 @@ private func engine(_ faces: ScriptedFaces) -> SelfieCaptureEngine {
     let frames = engine.capturedFrames()
     #expect(Set(frames.keys) == SelfieRole.all)
     let centre = try #require(frames[SelfieRole.center])
-    let size = try #require(jpegSize(centre))
+    #expect(frames.values.allSatisfy { $0.method == .automatic })
+    let size = try #require(jpegSize(centre.data))
     #expect(size.width == 720 && size.height == 1280)
 }
 
@@ -111,6 +112,7 @@ private func engine(_ faces: ScriptedFaces) -> SelfieCaptureEngine {
     }
     #expect(completed)
     #expect(Set(engine.capturedFrames().keys) == SelfieRole.all)
+    #expect(engine.capturedFrames().values.allSatisfy { $0.method == .manual })
 }
 
 @Test func aFaceSeenOnceKeepsTheChallenge() {
@@ -132,7 +134,7 @@ private func engine(_ faces: ScriptedFaces) -> SelfieCaptureEngine {
     for tick in 0...82 { available = engine.process(frame, at: Double(tick) / 10)?.update?.shutterAvailable ?? available }
     #expect(available)
     #expect(engine.pressShutter(at: 8.3))
-    #expect(engine.capturedFrames().keys.contains(SelfieRole.center))
+    #expect(engine.capturedFrames()[SelfieRole.center]?.method == .manual)
 }
 
 @Test func twoDimSamplesTurnOnTheFillLight() {
@@ -150,7 +152,7 @@ private func engine(_ faces: ScriptedFaces) -> SelfieCaptureEngine {
     // Aspect fill would halve the source width and reject this face as too near.
     #expect(engine.process(frame, at: 0)?.update?.status == .hold)
     for tick in 1...50 { _ = engine.process(frame, at: Double(tick) / 10) }
-    let jpeg = try #require(engine.capturedFrames()[SelfieRole.center])
+    let jpeg = try #require(engine.capturedFrames()[SelfieRole.center]?.data)
     let size = try #require(jpegSize(jpeg))
     #expect(size.width == 720 && size.height == 1280)
 }
@@ -177,8 +179,8 @@ private func engine(_ faces: ScriptedFaces) -> SelfieCaptureEngine {
     _ = engine.process(frame, at: 5)
     engine.startTimed(at: 6)
     #expect(engine.process(frame, at: 12)?.completed == true)
-    for jpeg in engine.capturedFrames().values {
-        let size = try #require(jpegSize(jpeg))
+    for photo in engine.capturedFrames().values {
+        let size = try #require(jpegSize(photo.data))
         #expect(size.width == 720 && size.height == 1280)
     }
 }

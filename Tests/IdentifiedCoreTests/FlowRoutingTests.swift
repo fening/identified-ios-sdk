@@ -47,6 +47,35 @@ import IdentifiedTestSupport
     #expect(FlowRouting.consentScopes(Fixtures.session(["required_documents": ["license_front", "selfie", "proof_of_address"], "required_checks": ["id_document", "biometric_liveness", "background_screening"]])) == ["identity", "biometric", "background"])
 }
 
+@Test func optionalChecklistUsesTheCompiledPathWithLegacyPolicyFallback() {
+    func route(mode: String, documents: [String] = ["government_id"],
+               risk: String = "low", threshold: String = "high", steps: [String] = []) -> Destination {
+        let session = Fixtures.session([
+            "required_documents": documents,
+            "flow_template": ["risk_tier": risk, "steps": steps,
+                              "config": ["checklist_mode": mode, "checklist_risk_at_least": threshold]],
+        ])
+        return FlowRouting.firstStepAfterConsent(caseStatus: CaseStatus.draft, session: session, mode: .firstRun)
+    }
+    #expect(route(mode: "always") == .checklist)
+    #expect(route(mode: "never") == .yourName)
+    #expect(route(mode: "multiple") == .yourName)
+    #expect(route(mode: "multiple", documents: ["government_id", "selfie"]) == .checklist)
+    #expect(route(mode: "risk", risk: "medium") == .yourName)
+    #expect(route(mode: "risk", risk: "medium", threshold: "medium") == .checklist)
+    #expect(route(mode: "never", steps: ["consent", "checklist", "id_details"]) == .checklist)
+}
+
+@Test func savedAndCorrectiveCasesKeepTheirRecoveryChecklist() {
+    let session = Fixtures.session(["flow_template": ["steps": ["consent", "id_details"]]])
+    #expect(FlowRouting.firstStepAfterConsent(caseStatus: CaseStatus.draft, session: session, mode: .resume) == .checklist)
+    #expect(FlowRouting.firstStepAfterConsent(caseStatus: CaseStatus.changesRequested, session: session, mode: .firstRun) == .checklist)
+    #expect(FlowRouting.launchRoute(Fixtures.session([
+        "case_id": "case-1", "case_status": "draft", "consent_recorded": true,
+        "flow_template": ["steps": ["consent", "id_details"]],
+    ])) == .entry(.checklist(caseId: "case-1")))
+}
+
 // MARK: Checklist Continue
 
 // A function, not a global: `[String: Any]` is not Sendable, and Swift 6
@@ -81,6 +110,19 @@ private func docs(_ extra: [String: Any] = [:]) -> [String: Any] {
     #expect(FlowRouting.checklistContinue(case: c, session: session, mode: .resume) == .documents(startAt: "license_back"))
 }
 
+@Test func checklistOpensOnlyTheConsentedCameraOnlyDocument() {
+    let record = Fixtures.verificationCase(documents: [Fixtures.document("license_front")])
+    let saved = ["case_id": "case-1", "consent_recorded": true, "identity_name_complete": true, "identity_details_complete": true] as [String: Any]
+    let session = Fixtures.session(docs(saved))
+    #expect(FlowRouting.checklistContinue(case: record, session: session, mode: .resume) == .documents(startAt: "license_back", openCamera: true))
+    let upload = Fixtures.session(docs(saved.merging([
+        "flow_template": ["version": 1, "config": ["allow_id_photo_upload": true]],
+    ]) { _, new in new }))
+    #expect(FlowRouting.checklistContinue(case: record, session: upload, mode: .resume) == .documents(startAt: "license_back"))
+    let otherCase = Fixtures.session(docs(saved.merging(["case_id": "different-case"]) { _, new in new }))
+    #expect(FlowRouting.checklistContinue(case: record, session: otherCase, mode: .resume) == .documents(startAt: "license_back"))
+}
+
 @Test func resumeContinuesAtTheSelfie() {
     let session = Fixtures.session(docs(["case_id": "case-1", "identity_name_complete": true, "identity_details_complete": true]))
     let c = Fixtures.verificationCase(documents: [Fixtures.document("license_front"), Fixtures.document("license_back")])
@@ -99,6 +141,15 @@ private func docs(_ extra: [String: Any] = [:]) -> [String: Any] {
     #expect(FlowRouting.checklistContinue(case: c, session: session, mode: .resume) == .review)
 }
 
+@Test func requiredEmailFollowsCaptureAndPrecedesReview() {
+    let session = Fixtures.session(docs(["case_id": "case-1", "identity_name_complete": true, "identity_details_complete": true,
+        "required_checks": ["id_document", "contact_email"]]))
+    let c = Fixtures.verificationCase(documents: [Fixtures.document("license_front"), Fixtures.document("license_back"), Fixtures.document("selfie")])
+    #expect(FlowRouting.checklistContinue(case: c, session: session, mode: .resume) == .contactEmail)
+    #expect(FlowRouting.afterCompleting(.selfie, session: session, mode: .firstRun) == .contactEmail)
+    #expect(Array(FlowRules.screens(requiredDocuments: session.requiredDocuments, collectName: true, requiredChecks: session.requiredChecks).suffix(2)) == [.contactEmail, .review])
+}
+
 @Test func blocksContinueUntilAChangeRequestIsAddressed() {
     let complete = [Fixtures.document("license_front"), Fixtures.document("license_back"), Fixtures.document("selfie")]
     let c = Fixtures.verificationCase(status: "changes_requested", documents: complete)
@@ -109,6 +160,15 @@ private func docs(_ extra: [String: Any] = [:]) -> [String: Any] {
     let corrected = Fixtures.session(docs(["case_id": "case-1", "correction_applied": true, "identity_name_complete": true, "identity_details_complete": true]))
     #expect(!FlowRouting.correctionNeeded(case: c, session: corrected))
     #expect(FlowRouting.checklistContinue(case: c, session: corrected, mode: .resume) == .review)
+}
+
+@Test func aRequestedReplacementTakesPriorityOverTheStoredPhoto() {
+    let session = Fixtures.session(docs(["case_id": "case-1", "identity_name_complete": true, "identity_details_complete": true]))
+    let allPhotos = [Fixtures.document("license_front"), Fixtures.document("license_back"), Fixtures.document("selfie")]
+    let c = Fixtures.verificationCase(status: "changes_requested", documents: allPhotos,
+        overrides: ["replacement_pending_documents": ["license_back"]])
+    #expect(FlowRules.hasDocument(c, "license_front"))
+    #expect(FlowRouting.checklistContinue(case: c, session: session, mode: .resume) == .documents(startAt: "license_back"))
 }
 
 @Test func aChangeRequestWithMissingEvidenceIsNotBlocked() {

@@ -5,6 +5,7 @@ package struct VerificationCase: Decodable, Equatable, Sendable {
     package var id: String
     package var status: String
     package var reviewNotes: String?
+    @DefaultEmpty package var replacementPendingDocuments: [String]
     @DefaultEmpty package var requiredDocuments: [String]
     @DefaultEmpty package var requiredChecks: [String]
     @DefaultEmpty package var documents: [VerificationDocument]

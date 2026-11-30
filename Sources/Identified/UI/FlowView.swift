@@ -27,6 +27,8 @@ struct FlowView: View {
                 }
         }
         .environmentObject(flow)
+        .environment(\.verificationCopy, flow.copy)
+        .environment(\.locale, flow.copy.locale)
         .environment(\.captureEnvironment, capture)
         .modifier(Themed(appearance: appearance))
         .overlay { if obscured { PrivacyCover() } }
@@ -43,7 +45,7 @@ struct FlowView: View {
     @ViewBuilder private var root: some View {
         switch flow.stage {
         case .loading:
-            LoadingView(text: L10n.string("entry.checking"))
+            LoadingView(text: flow.copy.string("entry.checking"))
         case .unavailable:
             EntryUnavailableView { Task { await flow.load() } }
         case .ready:
@@ -53,13 +55,15 @@ struct FlowView: View {
 
     @ViewBuilder private func screen(_ route: FlowRoute) -> some View {
         switch route {
-        case .consent: ConsentView()
+        case .consent: ConsentView().id(flow.messageLocale)
         case .checklist: ChecklistView()
         case .yourName: YourNameView()
         case .idDetails: IDDetailsView()
-        case let .documents(startAt): DocumentsView(startAt: startAt)
+        case let .documents(startAt, openCamera): DocumentsView(startAt: startAt, openCamera: openCamera)
         case .selfie: SelfieView()
         case .proofOfAddress: ProofOfAddressView()
+        case .contactEmail: ContactView(channel: .email)
+        case .contactPhone: ContactView(channel: .phone)
         case .review: ReviewView()
         case .status: StatusView()
         }

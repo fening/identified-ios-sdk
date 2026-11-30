@@ -59,8 +59,7 @@ func lateBusyResponseDoesNotUndoBack(submitting: Bool) async {
             if submitting {
                 try await model.submit(reportOptIn: false, email: "")
             } else {
-                let frame = Data([0xFF, 0xD8])
-                try await model.uploadSelfie([SelfieRole.center: frame, SelfieRole.left: frame, SelfieRole.right: frame])
+                try await model.uploadSelfie(Fixtures.selfiePhotos())
             }
             return false
         } catch is CancellationError {
@@ -109,8 +108,7 @@ func lateBusyResponseDoesNotUndoBack(submitting: Bool) async {
     let sourcePath: [FlowRoute] = [.checklist, .selfie]
     model.path = sourcePath
     var readyForBack = false
-    let frame = Data([0xFF, 0xD8])
-    try await model.uploadSelfie([SelfieRole.center: frame, SelfieRole.left: frame, SelfieRole.right: frame]) {
+    try await model.uploadSelfie(Fixtures.selfiePhotos()) {
         #expect(model.path == sourcePath)
         readyForBack = true
     }

@@ -4,25 +4,29 @@ import SwiftUI
 
 /// `Checklist.tsx`. No back button: it is the hub every resumed step returns to.
 struct ChecklistView: View {
+    @Environment(\.verificationCopy) private var copy
     @EnvironmentObject private var flow: FlowModel
     @Environment(\.theme) private var theme
     @State private var loading = true
     @State private var error: String?
 
     var body: some View {
-        FlowScaffold(title: L10n.string("checklist.title"), subtitle: L10n.string("checklist.subtitle")) {
+        FlowScaffold(title: flow.templateMessage(\.checklistTitle) ?? copy.string("checklist.title"),
+                     subtitle: flow.templateMessage(\.checklistBody) ?? copy.string("checklist.subtitle")) {
             if loading && flow.verificationCase == nil {
-                LoadingView(text: L10n.string("checklist.loading"), showsHeader: false).frame(height: 160)
+                LoadingView(text: copy.string("checklist.loading"), showsHeader: false).frame(height: 160)
             } else if let error, flow.verificationCase == nil {
                 VStack(alignment: .leading, spacing: 12) {
                     ErrorText(message: error)
-                    SecondaryButton(title: L10n.string("checklist.retry")) { Task { await load() } }
+                    SecondaryButton(title: copy.string("checklist.retry")) { Task { await load() } }
                 }
             } else if let session = flow.session, let current = flow.verificationCase {
                 content(session: session, current: current)
+                MonitoringPrivacyControl()
+                InstallationPrivacyControl()
             }
         } footer: {
-            PrimaryButton(title: L10n.string("flow.continue"), enabled: canContinue) {
+            PrimaryButton(title: actionTitle, enabled: !loading && flow.checklistDestination != nil) {
                 flow.continueFromChecklist()
             }
         }
@@ -30,9 +34,14 @@ struct ChecklistView: View {
         .task { await load() }
     }
 
-    private var canContinue: Bool {
-        guard !loading, let session = flow.session, let current = flow.verificationCase else { return false }
-        return !FlowRouting.correctionNeeded(case: current, session: session)
+    private var actionTitle: String {
+        guard let destination = flow.checklistDestination,
+              case let .documents(type, true) = destination else { return copy.string("flow.continue") }
+        switch type {
+        case DocType.licenseFront: return copy.string("checklist.camera.front")
+        case DocType.licenseBack: return copy.string("checklist.camera.back")
+        default: return copy.string("checklist.camera.id")
+        }
     }
 
     @ViewBuilder
@@ -42,13 +51,13 @@ struct ChecklistView: View {
         VStack(alignment: .leading, spacing: 12) {
             if changesRequested {
                 Card {
-                    Text(L10n.string("checklist.changes.title")).font(theme.heading(17)).foregroundStyle(theme.palette.warning)
-                    BodyText(current.reviewNotes.flatMap { $0.isEmpty ? nil : $0 } ?? L10n.string("checklist.changes.body"), size: 15)
+                    Text(copy.string("checklist.changes.title")).font(theme.heading(17, weight: .medium)).foregroundStyle(theme.palette.warning)
+                    BodyText(current.reviewNotes.flatMap { $0.isEmpty ? nil : $0 } ?? copy.string("checklist.changes.body"), size: 15)
                     HStack(spacing: 18) {
                         if FlowRules.collectsName(session) {
-                            LinkButton(title: L10n.string("checklist.changes.name")) { flow.open(.yourName) }
+                            LinkButton(title: copy.string("checklist.changes.name")) { flow.open(.yourName) }
                         }
-                        LinkButton(title: L10n.string("checklist.changes.details")) { flow.open(.idDetails) }
+                        LinkButton(title: copy.string("checklist.changes.details")) { flow.open(.idDetails) }
                     }
                 }
             }
@@ -67,12 +76,13 @@ struct ChecklistView: View {
         do {
             try await flow.refreshForChecklist()
         } catch {
-            self.error = flow.message(for: error) ?? L10n.string("checklist.error")
+            self.error = flow.message(for: error) ?? copy.string("checklist.error")
         }
     }
 }
 
 private struct ChecklistRow: View {
+    @Environment(\.verificationCopy) private var copy
     let number: Int
     let item: ChecklistItem
     let replaceable: Bool
@@ -91,14 +101,14 @@ private struct ChecklistRow: View {
                     }
                 }
                 .accessibilityHidden(true)
-                Text(DocLabel.text(item.key)).font(theme.body(16, weight: .medium)).foregroundStyle(theme.palette.textPrimary)
+                Text(DocLabel.text(item.key, copy: copy)).font(theme.body(16, weight: .medium)).foregroundStyle(theme.palette.textPrimary)
                 Spacer()
-                Text(item.complete ? L10n.string("checklist.done") : L10n.string("checklist.required"))
+                Text(item.complete ? copy.string("checklist.done") : copy.string("checklist.required"))
                     .font(theme.body(13, weight: .medium))
                     .foregroundStyle(item.complete ? theme.palette.success : theme.palette.textSecondary)
             }
             if replaceable {
-                LinkButton(title: L10n.format("checklist.replace", DocLabel.text(item.key)), action: replace)
+                LinkButton(title: copy.format("checklist.replace", DocLabel.text(item.key, copy: copy)), action: replace)
             }
         }
         .accessibilityElement(children: .combine)

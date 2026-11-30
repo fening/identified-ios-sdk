@@ -21,6 +21,43 @@ enum FilePreparationError: Error, Equatable {
 /// limit is checked on the original, as the web checks the file it was given.
 enum FilePreparation {
     static let maxSide = 2000
+    private static let maxIDPhotoBytes = 15 << 20
+    private static let maxIDPhotoPixels = 32_000_000
+
+    static func readIDPhoto(_ url: URL) throws -> CapturedPhoto {
+        #if os(iOS)
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        #endif
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        var bytes = Data()
+        while let chunk = try file.read(upToCount: min(65536, maxIDPhotoBytes + 1 - bytes.count)), !chunk.isEmpty {
+            bytes.append(chunk)
+            guard bytes.count <= maxIDPhotoBytes else { throw FilePreparationError.tooLarge(megabytes: 15) }
+        }
+        return try prepareIDPhoto(bytes)
+    }
+
+    static func prepareIDPhoto(_ data: Data) throws -> CapturedPhoto {
+        guard data.count <= maxIDPhotoBytes else { throw FilePreparationError.tooLarge(megabytes: 15) }
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let identifier = CGImageSourceGetType(source) as String?,
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int,
+              width > 0, height > 0, width <= maxIDPhotoPixels / height
+        else { throw FilePreparationError.unreadable }
+        let type: UTType
+        switch identifier {
+        case UTType.jpeg.identifier: type = .jpeg
+        case UTType.png.identifier: type = .png
+        default: throw FilePreparationError.unreadable
+        }
+        let preview = try prepare(data, contentType: type, maxBytes: maxIDPhotoBytes)
+        return CapturedPhoto(data: data, method: .fileUpload,
+                             mimeType: type == .png ? "image/png" : "image/jpeg", previewData: preview.data)
+    }
 
     static func prepare(_ data: Data, contentType: UTType, maxBytes: Int) throws -> PreparedFile {
         guard data.count <= maxBytes else {

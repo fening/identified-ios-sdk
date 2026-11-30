@@ -15,12 +15,82 @@ package struct HostedSession: Decodable, Equatable, Sendable {
         package var dob: String?
         package var idType: String?
         package var idNumber: String?
+        package var passportIssuer: String?
+        /// The ID's issuing country, an upper-case ISO alpha-2 code.
+        package var idCountry: String?
+    }
+
+    package struct FlowTemplate: Decodable, Equatable, Sendable {
+        package struct Copy: Decodable, Equatable, Sendable {
+            package var entryTitle: String?
+            package var entryBody: String?
+            package var checklistTitle: String?
+            package var checklistBody: String?
+            package var completionTitle: String?
+            package var completionBody: String?
+        }
+
+        package struct Config: Decodable, Equatable, Sendable {
+            package var checklistMode: String?
+            package var checklistRiskAtLeast: String?
+            package var askPassportIssuer: Bool?
+            package var allowedPassportIssuers: [String]?
+            package var allowIdPhotoUpload: Bool?
+            package var copyLocale: String?
+            package var copy: Copy?
+            package var localizedCopy: [String: Copy]?
+        }
+
+        package var locale: String?
+        package var steps: [String]?
+        package var riskTier: String?
+        package var config: Config?
+
+        package var availableLocales: [String] {
+            let tags = [config?.copyLocale ?? "en"] + (config?.localizedCopy?.keys.sorted() ?? []) + ["en", "fr"]
+            var seen = Set<String>()
+            return tags.filter { seen.insert($0).inserted }
+        }
+
+        package func selectedLocale(preferredLanguages: [String]) -> String {
+            let available = availableLocales
+            for preference in [locale].compactMap({ $0 }) + preferredLanguages {
+                var candidate = Locale(identifier: preference).identifier(.bcp47)
+                while !candidate.isEmpty {
+                    if let match = available.first(where: { $0.caseInsensitiveCompare(candidate) == .orderedSame }) {
+                        return match
+                    }
+                    guard let separator = candidate.lastIndex(of: "-") else { break }
+                    candidate = String(candidate[..<separator])
+                }
+            }
+            return available[0]
+        }
+
+        package func message(_ field: KeyPath<Copy, String?>, locale: String, business: String) -> String? {
+            for copy in [config?.localizedCopy?[locale], config?.copy] {
+                if let value = copy?[keyPath: field]?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty {
+                    return value.replacingOccurrences(of: "{{business}}", with: business)
+                }
+            }
+            return nil
+        }
+
+        package static func showsCompletionCopy(status: String) -> Bool {
+            switch status {
+            case CaseStatus.submitted, CaseStatus.automatedReview, CaseStatus.inReview, CaseStatus.manualReview: true
+            default: false
+            }
+        }
     }
 
     package var id: String
     package var subjectRef: String
     package var subjectId: String?
     package var profileKey: String
+    package var appInstallationSignalScope: String?
+    package var watchlistMonitoringOffered: Bool?
+    package var watchlistMonitoringEnrolled: Bool?
     package var status: String
     package var expiresAt: String?
     @DefaultEmpty package var requiredDocuments: [String]
@@ -42,6 +112,7 @@ package struct HostedSession: Decodable, Equatable, Sendable {
     package var identityNameComplete: Bool?
     package var identityDetailsComplete: Bool?
     package var idDetails: IDDetails?
+    package var flowTemplate: FlowTemplate?
 }
 
 /// `service.ProofOfAddressPolicy`: what counts as a valid proof of address.

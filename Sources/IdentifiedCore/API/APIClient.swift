@@ -28,9 +28,50 @@ package final class APIClient: Sendable {
         let _: Ignored = try await perform(request("PATCH", "api/v1/sessions/metadata", json: patch))
     }
 
-    package func recordConsent(scopes: [String]) async throws {
-        let body = ConsentBody(version: ConsentVersion.current, scopes: scopes)
+    package func recordConsent(scopes: [String], version: String = ConsentVersion.current) async throws {
+        let body = ConsentBody(version: version, scopes: scopes)
         let _: Ignored = try await perform(request("POST", "api/v1/sessions/consent", json: body))
+    }
+
+    package func recordInstallationRecognition(token: String, language: String) async throws {
+        struct Choice: Encodable { let token: String; let version: String; let accepted: Bool }
+        let version = language == "fr" ? "2026-11-24-app-installation-fr" : "2026-11-24-app-installation"
+        var enrollment = try request("POST", "api/v1/sessions/app-installation-signal",
+                                     json: Choice(token: token, version: version, accepted: true))
+        enrollment.timeoutInterval = 2.5
+        _ = try await send(enrollment)
+    }
+
+    package func removeInstallationRecognition() async throws {
+        _ = try await send(request("DELETE", "api/v1/sessions/app-installation-signal", timeout: 2.5))
+    }
+
+    package func recordWatchlistMonitoringConsent(language: String) async throws {
+        struct Choice: Encodable { let version: String; let accepted: Bool }
+        let version = language == "fr" ? "2026-11-24-watchlist-monitoring-fr" : "2026-11-24-watchlist-monitoring"
+        var enrollment = try request("POST", "api/v1/sessions/watchlist-monitoring-consent",
+                                     json: Choice(version: version, accepted: true))
+        enrollment.timeoutInterval = 2.5
+        _ = try await send(enrollment)
+    }
+
+    package func withdrawWatchlistMonitoringConsent() async throws {
+        _ = try await send(request("DELETE", "api/v1/sessions/watchlist-monitoring-consent", timeout: 2.5))
+    }
+
+    // MARK: Required contact ownership
+
+    package func contactStatus(_ channel: ContactChannel) async throws -> ContactStatus {
+        try await perform(request("GET", "api/contact/\(channel.rawValue)/status"))
+    }
+
+    package func requestContactCode(_ channel: ContactChannel, destination: String) async throws -> ContactChallenge {
+        try await perform(request("POST", "api/contact/\(channel.rawValue)/request", json: [channel.rawValue: destination]))
+    }
+
+    package func verifyContactCode(_ channel: ContactChannel, challengeId: String, code: String) async throws -> ContactStatus {
+        let body = ["challenge_id": challengeId, "code": code]
+        return try await perform(request("POST", "api/contact/\(channel.rawValue)/verify", json: body))
     }
 
     // MARK: Case
@@ -55,10 +96,14 @@ package final class APIClient: Sendable {
 
     /// One document, as multipart. The response is not enveloped and the flow
     /// does not need it: the next `getCase` shows the document.
-    package func uploadDocument(caseId: String, docType: String, captureRole: String?, data: Data, mimeType: String) async throws {
+    package func uploadDocument(caseId: String, docType: String, captureRole: String?, data: Data, mimeType: String,
+                                captureMethod: DocumentCaptureSource? = nil, uploadID: UUID? = nil) async throws {
         var body = MultipartBody()
         body.addField("type", docType)
+        body.addField("capture_platform", "ios")
+        if let uploadID { body.addField("client_upload_id", uploadID.uuidString) }
         if let captureRole { body.addField("capture_role", captureRole) }
+        if let captureMethod { body.addField("capture_source", captureMethod.rawValue) }
         body.addFile("file", filename: MultipartBody.uploadFilename(docType: docType, mimeType: mimeType), mimeType: mimeType, data: data)
 
         var request = request("POST", "api/verification/cases/\(caseId)/documents", timeout: Self.uploadTimeout)
@@ -66,6 +111,10 @@ package final class APIClient: Sendable {
         request.httpBody = body.finalized()
 
         let (responseData, response) = try await exchange(request)
+        if response.statusCode == 400,
+           (try? JSONDecoder.identified.decode(ErrorBody.self, from: responseData))?.code == "invalid_id_photo" {
+            throw APIError.invalidIDPhoto
+        }
         if response.statusCode == 422 {
             let refusal = try? JSONDecoder.identified.decode(ErrorBody.self, from: responseData)
             throw APIError.documentRefused(
@@ -192,6 +241,7 @@ struct Envelope<T: Decodable>: Decodable {
 struct ErrorBody: Decodable {
     let error: String?
     let exhausted: Bool?
+    let code: String?
 }
 
 /// A `data` object whose contents the flow does not need, but whose presence

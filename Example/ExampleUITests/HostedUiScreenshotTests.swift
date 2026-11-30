@@ -22,7 +22,7 @@ final class HostedUiScreenshotTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = [
             "-IdentifiedExampleBaseURL", "http://127.0.0.1:8341",
-            "-IdentifiedExampleToken", "ui-\(scene)",
+            "-IdentifiedExampleToken", scene == "documents" ? "ui-documents-upload" : "ui-\(scene)",
             "-IdentifiedExampleAutostart", "YES",
             "-IdentifiedExampleAppearance", scheme,
             "-AppleLanguages", "(en)", "-AppleLocale", "en_US"
@@ -34,14 +34,13 @@ final class HostedUiScreenshotTests: XCTestCase {
             if scene == "consent" { begin.tap() }
         } else if scene != "status" {
             button("Continue verification", in: app).tap()
-            // Enabled Continue proves the checklist's case/session fetch completed.
-            let next = button("Continue", in: app)
+            let next = button(scene == "checklist" ? "Photograph front of ID" : "Continue", in: app)
             if scene != "checklist" { next.tap() }
         }
         let titles = [
             "entry": "Verify your identity", "consent": "Consent & privacy",
             "checklist": "Verify your identity", "name": "Your name", "id": "Your ID details",
-            "documents": "Front of ID", "selfie": "Liveness check",
+            "documents": "Front of ID", "selfie": "Let’s make sure it’s you",
             "address": "Proof of address", "review": "Review & submit", "status": "Manual review required"
         ]
         XCTAssertTrue(app.staticTexts[titles[scene]!].firstMatch.waitForExistence(timeout: 20),
@@ -72,7 +71,8 @@ final class HostedUiScreenshotTests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
         if scene == "documents" || scene == "selfie" {
-            _ = scrollToButton("Open camera", in: app)
+            XCTAssertEqual(app.buttons["Upload an ID photo"].exists, scene == "documents")
+            _ = scrollToButton(scene == "documents" ? "Take ID photo" : "Get started", in: app)
         }
     }
     private func scrollToButton(_ label: String, in app: XCUIApplication) -> XCUIElement {
@@ -108,16 +108,15 @@ final class HostedUiScreenshotTests: XCTestCase {
         if scanning.exists && scanning.isHittable { attachFlowImage(name) }
     }
 
-    private func captureGeneratedCard(_ side: String, in app: XCUIApplication) {
-        XCTAssertTrue(app.staticTexts[side].firstMatch.waitForExistence(timeout: 20))
-        button("Open camera", in: app).tap()
-        let preview = app.buttons["Use this photo"].firstMatch
+    private func captureGeneratedCard(_ side: String, in app: XCUIApplication, retryUpload: Bool = false) {
+        let action = "Continue"
+        let preview = app.buttons[action].firstMatch
         // Give autocapture the first opportunity. If it wins while waiting for the shutter,
         // accept the preview too; never wait for a shutter that has already disappeared.
         if !preview.waitForExistence(timeout: 4) {
             let ready = app.buttons.matching(NSPredicate(
                 format: "(label == %@ OR label == %@) AND enabled == true",
-                "Use this photo", "Capture \(side)"
+                action, "Capture \(side)"
             )).firstMatch
             XCTAssertTrue(ready.waitForExistence(timeout: 15), "No capture or preview\n\(app.debugDescription)")
             if !preview.exists {
@@ -125,15 +124,168 @@ final class HostedUiScreenshotTests: XCTestCase {
                 if shutter.exists && shutter.isHittable && shutter.isEnabled { shutter.tap() }
             }
         }
-        let usePhoto = button("Use this photo", in: app)
+        XCTAssertFalse(app.buttons["Take ID photo"].isHittable)
+        let usePhoto = button(action, in: app)
         attachFlowImage(side == "Front of ID" ? "card-front-preview" : "card-back-preview")
         usePhoto.tap()
+        if retryUpload {
+            XCTAssertTrue(app.staticTexts["Synthetic upload response lost"].waitForExistence(timeout: 20))
+            button("Try again", in: app).tap()
+        }
     }
 
     /// Exercises UI navigation, metadata, generated capture, HTTP uploads, submit and host callback.
     /// This validates the SDK/fixture contract, not a real identity or biometric provider.
     func test_fullStandardFlow() async throws {
-        let token = "ui-flow-standard-\(UUID().uuidString)"
+        try await runGeneratedStandardFlow(retry: false)
+    }
+
+    func test_interruptedCaptureRetries() async throws {
+        try await runGeneratedStandardFlow(retry: true)
+    }
+
+    func test_sessionLanguageUsesFrenchConsentAndCapture() async throws {
+        let (app, token) = launchLanguageFixture(publishedCopy: true)
+        defer { app.terminate() }
+        XCTAssertTrue(app.staticTexts["Accueil Canada de Test business"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["Welcome details from Test business"].exists)
+        button("Commencer la vérification", in: app).tap()
+        XCTAssertTrue(app.staticTexts["Consentement et confidentialité"].firstMatch.waitForExistence(timeout: 20))
+        scrollToButton("Je donne mon accord", in: app).tap()
+        button("Accepter et continuer", in: app).tap()
+        XCTAssertTrue(app.staticTexts["Liste de Test business"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["Checklist details from Test business"].exists)
+        button("Continuer", in: app).tap() // checklist
+        enterName("Ama", label: "Prénom", in: app)
+        enterName("Mensah", label: "Nom de famille", in: app)
+        button("Continuer", in: app).tap()
+        XCTAssertTrue(app.staticTexts["Renseignements de votre pièce d’identité"].firstMatch.waitForExistence(timeout: 20))
+        button("Photographier la pièce d’identité", in: app).tap() // valid prefilled DOB and ID
+        XCTAssertTrue(app.buttons["Retour"].firstMatch.waitForExistence(timeout: 20))
+        let record = try await fixtureRecord(for: token)
+        XCTAssertEqual(record.consentVersion, "2026-11-23-native-fr-phone")
+        XCTAssertTrue(record.uploads.isEmpty)
+    }
+
+    func test_switchingLanguageRequiresFreshAgreement() async throws {
+        let (app, token) = launchLanguageFixture()
+        defer { app.terminate() }
+        button("Commencer la vérification", in: app).tap()
+        scrollToButton("Je donne mon accord", in: app).tap()
+        button("Retour", in: app).tap()
+        scrollToButton("English", in: app).tap()
+        button("Begin verification", in: app).tap()
+        XCTAssertTrue(app.staticTexts["Consent & privacy"].firstMatch.waitForExistence(timeout: 20))
+        let submit = app.buttons["Agree & continue"].firstMatch
+        XCTAssertTrue(submit.waitForExistence(timeout: 20))
+        XCTAssertFalse(submit.isEnabled)
+        let before = try await fixtureRecord(for: token)
+        XCTAssertNil(before.consentVersion)
+        scrollToButton("I agree", in: app).tap()
+        button("Agree & continue", in: app).tap()
+        _ = button("Continue", in: app) // case created and checklist loaded
+        let after = try await fixtureRecord(for: token)
+        XCTAssertEqual(after.consentVersion, "2026-11-23-native-phone")
+    }
+
+    func test_publishedLanguageChoiceUsesBundledEnglishConsent() {
+        let (app, _) = launchLanguageFixture(publishedCopy: true)
+        defer { app.terminate() }
+        button("identified.language", in: app).tap()
+        let portuguese = Locale(identifier: "pt-BR").localizedString(forIdentifier: "pt-BR") ?? "pt-BR"
+        button(portuguese, in: app).tap()
+        XCTAssertTrue(app.staticTexts["Boas-vindas de Test business"].firstMatch.waitForExistence(timeout: 20))
+        button("Begin verification", in: app).tap()
+        XCTAssertTrue(app.staticTexts["Consent & privacy"].firstMatch.waitForExistence(timeout: 20))
+    }
+
+    func test_directIdIntakeResumesAtTheChecklistAfterReopening() async throws {
+        let token = "ui-flow-standard-direct-id-only-\(UUID().uuidString)"
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-IdentifiedExampleBaseURL", "http://127.0.0.1:8341",
+            "-IdentifiedExampleToken", token, "-IdentifiedExampleAutostart", "YES",
+            "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        ]
+        app.launch()
+        defer { app.terminate() }
+        button("Begin verification", in: app).tap()
+        scrollToButton("I agree", in: app).tap()
+        button("Agree & continue", in: app).tap()
+        XCTAssertTrue(app.staticTexts["Your ID details"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["Back"].exists)
+        button("Close", in: app).tap()
+        app.terminate()
+
+        app.launch()
+        button("Continue verification", in: app).tap()
+        XCTAssertTrue(app.staticTexts["Just a few quick steps — it takes about a minute."].firstMatch.waitForExistence(timeout: 20))
+        button("Continue", in: app).tap()
+        XCTAssertTrue(app.staticTexts["Your ID details"].firstMatch.waitForExistence(timeout: 20))
+        let record = try await fixtureRecord(for: token)
+        XCTAssertEqual(record.consentVersion, "2026-11-23-native")
+        XCTAssertTrue(record.uploads.isEmpty)
+    }
+
+    func test_passportIssuerResumesAndStateIdAddsTheBack() async throws {
+        let token = "ui-flow-standard-direct-id-only-issuer-\(UUID().uuidString)"
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-IdentifiedExampleBaseURL", "http://127.0.0.1:8341",
+            "-IdentifiedExampleToken", token, "-IdentifiedExampleAutostart", "YES",
+            "-IdentifiedFixtureCamera", "YES", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        ]
+        app.launch()
+        defer { app.terminate() }
+        button("Begin verification", in: app).tap()
+        scrollToButton("I agree", in: app).tap()
+        button("Agree & continue", in: app).tap()
+        button("Take ID photo", in: app).tap()
+        XCTAssertTrue(app.staticTexts["Select your passport issuer."].firstMatch.waitForExistence(timeout: 20))
+        let before = try await fixtureRecord(for: token)
+        XCTAssertNil(before.metadata.passportIssuer)
+        button("Passport issuer", in: app).tap()
+        XCTAssertTrue(app.buttons["Another issuer or I’m not sure"].exists)
+        button("United Kingdom", in: app).tap()
+        button("Take ID photo", in: app).tap()
+        let cameraOrReview = app.buttons.matching(NSPredicate(
+            format: "label IN %@", ["Capture Government ID", "Continue"]
+        )).firstMatch
+        XCTAssertTrue(cameraOrReview.waitForExistence(timeout: 20))
+        let saved = try await fixtureRecord(for: token)
+        XCTAssertEqual(saved.metadata.passportIssuer, "GBR")
+        app.terminate()
+
+        app.launch()
+        button("Continue verification", in: app).tap()
+        scrollToButton("Update ID details", in: app).tap()
+        XCTAssertEqual(button("Passport issuer", in: app).value as? String, "United Kingdom")
+        button("Government ID type", in: app).tap()
+        button("State ID", in: app).tap()
+        XCTAssertFalse(app.buttons["Passport issuer"].exists)
+        enterName("STATE0001", label: "Government ID number", in: app)
+        button("Continue", in: app).tap()
+        XCTAssertTrue(app.staticTexts["Back of ID"].firstMatch.waitForExistence(timeout: 20))
+        let switched = try await fixtureRecord(for: token)
+        XCTAssertEqual(switched.metadata.idType, "state_id")
+        XCTAssertNil(switched.metadata.passportIssuer)
+    }
+
+    private func launchLanguageFixture(publishedCopy: Bool = false) -> (XCUIApplication, String) {
+        let token = "ui-flow-standard-\(publishedCopy ? "copy-" : "")language-\(UUID().uuidString)"
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-IdentifiedExampleBaseURL", "http://127.0.0.1:8341",
+            "-IdentifiedExampleToken", token, "-IdentifiedExampleAutostart", "YES",
+            "-IdentifiedExampleAppearance", "light", "-IdentifiedFixtureCamera", "YES",
+            "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        ]
+        app.launch()
+        return (app, token)
+    }
+
+    private func runGeneratedStandardFlow(retry: Bool) async throws {
+        let token = "ui-flow-standard-\(retry ? "retry-" : "copy-direct-")\(UUID().uuidString)"
         let app = XCUIApplication()
         app.launchArguments = [
             "-IdentifiedExampleBaseURL", "http://127.0.0.1:8341",
@@ -143,26 +295,35 @@ final class HostedUiScreenshotTests: XCTestCase {
         ]
         app.launch()
         defer { app.terminate() }
+        if !retry {
+            XCTAssertTrue(app.staticTexts["Welcome from Test business"].firstMatch.waitForExistence(timeout: 20))
+        }
         button("Begin verification", in: app).tap()
         scrollToButton("I agree", in: app).tap()
         button("Agree & continue", in: app).tap()
-        button("Continue", in: app).tap() // checklist
+        if retry { button("Continue", in: app).tap() } // the default flow uses the checklist
         XCTAssertTrue(app.staticTexts["Your name"].firstMatch.waitForExistence(timeout: 20))
         enterName("Ama", label: "First name", in: app)
         enterName("Mensah", label: "Last name", in: app)
         button("Continue", in: app).tap()
         XCTAssertTrue(app.staticTexts["Your ID details"].firstMatch.waitForExistence(timeout: 20))
-        button("Continue", in: app).tap() // valid synthetic DOB and Ghana PIN are prefilled
-        captureGeneratedCard("Front of ID", in: app)
+        button("Take ID photo", in: app).tap() // valid synthetic DOB and Ghana PIN are prefilled
+        captureGeneratedCard("Front of ID", in: app, retryUpload: retry)
         captureGeneratedCard("Back of ID", in: app)
-        XCTAssertTrue(app.staticTexts["Liveness check"].firstMatch.waitForExistence(timeout: 20))
-        button("Open camera", in: app).tap()
+        XCTAssertTrue(app.staticTexts["Let’s make sure it’s you"].firstMatch.waitForExistence(timeout: 20))
+        button("Get started", in: app).tap()
         // Generated frames contain no face: the production detector reaches its timed fallback.
         // Waiting for its button observes the actual fallback, rather than assuming a fixed delay.
         button("Start liveness check", in: app).tap()
-        let useSelfie = button("Use this photo", in: app) // wait includes the six-second capture
+        let useSelfie = button("Continue", in: app) // wait includes the six-second capture
         attachFlowImage("selfie-preview")
         useSelfie.tap()
+        if retry {
+            XCTAssertTrue(app.staticTexts["Synthetic upload response lost"].waitForExistence(timeout: 20))
+            button("Try again", in: app).tap()
+            XCTAssertTrue(app.staticTexts["Synthetic biometric service unavailable"].waitForExistence(timeout: 20))
+            button("Try again", in: app).tap()
+        }
         attachScanningIfVisible(in: app, name: "selfie-scanning")
         XCTAssertTrue(app.staticTexts["Review & submit"].firstMatch.waitForExistence(timeout: 20))
         let submit = button("Submit for review", in: app)
@@ -170,6 +331,7 @@ final class HostedUiScreenshotTests: XCTestCase {
         submit.tap()
         attachScanningIfVisible(in: app, name: "submit-scanning")
         XCTAssertTrue(app.staticTexts["Manual review required"].firstMatch.waitForExistence(timeout: 30))
+        if !retry { XCTAssertTrue(app.staticTexts["Submitted to Test business"].exists) }
         attachFlowImage("status")
         button("Done", in: app).tap()
         let callback = app.staticTexts.matching(NSPredicate(
@@ -178,17 +340,100 @@ final class HostedUiScreenshotTests: XCTestCase {
         )).firstMatch
         XCTAssertTrue(callback.waitForExistence(timeout: 20), "Missing completed host callback\n\(app.debugDescription)")
 
+        let record = try await fixtureRecord(for: token)
+        XCTAssertEqual(record.uploads, ["license_front", "license_back", "selfie:left", "selfie:right", "selfie:center"])
+        if retry {
+            let attempts = try XCTUnwrap(record.uploadAttempts)
+            XCTAssertEqual(attempts.map(\.slot), [
+                "license_front", "license_front", "license_back", "selfie:left", "selfie:right", "selfie:right", "selfie:center"
+            ])
+            XCTAssertEqual(Set(attempts.map(\.id)).count, 5)
+            XCTAssertEqual(attempts.first?.id, attempts.dropFirst().first?.id)
+            let right = attempts.filter { $0.slot == "selfie:right" }
+            XCTAssertEqual(right.first?.id, right.last?.id)
+            XCTAssertEqual(record.biometricAttempts, 2)
+        }
+        XCTAssertTrue(record.submitted)
+        XCTAssertEqual(record.metadata.firstName, "Ama")
+        XCTAssertEqual(record.metadata.lastName, "Mensah")
+    }
+
+    func test_requiredPhoneReachesReviewAfterCodeVerification() {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-IdentifiedExampleBaseURL", "http://127.0.0.1:8341",
+            "-IdentifiedExampleToken", "ui-phone-\(UUID().uuidString)",
+            "-IdentifiedExampleAutostart", "YES", "-IdentifiedExampleAppearance", "dark",
+            "-AppleLanguages", "(en)", "-AppleLocale", "en_US"
+        ]
+        app.launch()
+        defer { app.terminate() }
+        button("Continue verification", in: app).tap()
+        button("Continue", in: app).tap()
+        XCTAssertTrue(app.staticTexts["Verify your phone number"].firstMatch.waitForExistence(timeout: 20))
+        let send = app.buttons["Send code"].firstMatch
+        XCTAssertTrue(send.exists)
+        XCTAssertFalse(send.isEnabled)
+        enterName("+233200000000", label: "Phone number", in: app)
+        button("Send code", in: app).tap()
+        enterName("123456", label: "Six-digit code", in: app)
+        button("Verify phone", in: app).tap()
+        XCTAssertTrue(app.staticTexts["Review & submit"].firstMatch.waitForExistence(timeout: 20))
+        _ = button("Submit for review", in: app)
+    }
+
+    func test_optionalInstallationRecognitionCanBeWithdrawn() {
+        exerciseOptionalPrivacyChoice(
+            fixture: "installation", identifier: "identified-installation-opt-in",
+            withdraw: "Remove app recognition", confirmation: "App recognition is off for this verification."
+        )
+    }
+
+    func test_optionalWatchlistMonitoringCanBeWithdrawn() {
+        exerciseOptionalPrivacyChoice(
+            fixture: "monitoring", identifier: "identified-monitoring-opt-in",
+            withdraw: "Withdraw watchlist monitoring consent", confirmation: "Watchlist monitoring is off for this verification."
+        )
+    }
+
+    private func exerciseOptionalPrivacyChoice(fixture: String, identifier: String, withdraw: String, confirmation: String) {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-IdentifiedExampleBaseURL", "http://127.0.0.1:8341",
+            "-IdentifiedExampleToken", "ui-flow-standard-\(fixture)-\(UUID().uuidString)",
+            "-IdentifiedExampleAutostart", "YES", "-IdentifiedExampleAppearance", "dark",
+            "-AppleLanguages", "(en)", "-AppleLocale", "en_US"
+        ]
+        app.launch()
+        defer { app.terminate() }
+        button("Begin verification", in: app).tap()
+        let choice = app.switches[identifier]
+        let scroll = app.scrollViews.firstMatch
+        for _ in 0..<16 {
+            if choice.exists && choice.isHittable && scroll.frame.insetBy(dx: 0, dy: 12).contains(choice.frame) { break }
+            scroll.swipeUp()
+        }
+        XCTAssertTrue(choice.exists && choice.isHittable)
+        XCTAssertEqual(choice.value as? String, "0")
+        for offset in [0.92, 0.98, 0.80, 0.50] where choice.value as? String == "0" {
+            choice.coordinate(withNormalizedOffset: CGVector(dx: offset, dy: 0.5)).tap()
+        }
+        XCTAssertEqual(choice.value as? String, "1", "The switch must record the optional choice before consent")
+        scrollToButton("I agree", in: app).tap()
+        button("Agree & continue", in: app).tap()
+        scrollToButton(withdraw, in: app).tap()
+        XCTAssertTrue(app.staticTexts[confirmation].waitForExistence(timeout: 20),
+                      app.debugDescription)
+        _ = button("Continue", in: app)
+    }
+
+    private func fixtureRecord(for token: String) async throws -> StandardFlowRecord {
         var request = URLRequest(url: URL(string: "http://127.0.0.1:8341/__fixture__/\(token)")!)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.timeoutInterval = 15
         let (data, response) = try await URLSession.shared.data(for: request)
-        let http = try XCTUnwrap(response as? HTTPURLResponse)
-        XCTAssertEqual(http.statusCode, 200, "Fixture inspection must succeed")
-        let record = try JSONDecoder().decode(StandardFlowRecord.self, from: data)
-        XCTAssertEqual(record.uploads, ["license_front", "license_back", "selfie:left", "selfie:right", "selfie:center"])
-        XCTAssertTrue(record.submitted)
-        XCTAssertEqual(record.metadata.firstName, "Ama")
-        XCTAssertEqual(record.metadata.lastName, "Mensah")
+        XCTAssertEqual(try XCTUnwrap(response as? HTTPURLResponse).statusCode, 200)
+        return try JSONDecoder().decode(StandardFlowRecord.self, from: data)
     }
 
     private struct StandardFlowRecord: Decodable {
@@ -196,13 +441,67 @@ final class HostedUiScreenshotTests: XCTestCase {
         let submitted: Bool
         let metadata: Metadata
 
+        let uploadAttempts: [UploadAttempt]?
+        let biometricAttempts: Int?
+        let consentVersion: String?
+
+        enum CodingKeys: String, CodingKey {
+            case uploads, submitted, metadata
+            case uploadAttempts = "upload_attempts"
+            case biometricAttempts = "biometric_attempts"
+            case consentVersion = "consent_version"
+        }
+
+        struct UploadAttempt: Decodable {
+            let slot: String
+            let id: UUID
+        }
+
         struct Metadata: Decodable {
             let firstName: String
             let lastName: String
+            let idType: String?
+            let passportIssuer: String?
             enum CodingKeys: String, CodingKey {
                 case firstName = "first_name", lastName = "last_name"
+                case idType = "id_type", passportIssuer = "passport_issuer"
             }
         }
+    }
+
+    func test_checklistPhotographsNextIDSideInOneTap() {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-IdentifiedExampleBaseURL", "http://127.0.0.1:8341",
+            "-IdentifiedExampleToken", "ui-documents-back", "-IdentifiedExampleAutostart", "YES",
+            "-IdentifiedFixtureCamera", "YES", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        ]
+        app.launch()
+        defer { app.terminate() }
+        button("Continue verification", in: app).tap()
+        button("Photograph back of ID", in: app).tap()
+        // The generated card can reach review before XCTest sees the shutter.
+        let viewfinderOrReview = app.buttons.matching(NSPredicate(
+            format: "label IN %@", ["Capture Back of ID", "Continue"]
+        )).firstMatch
+        XCTAssertTrue(viewfinderOrReview.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["Take ID photo"].isHittable)
+    }
+
+    func test_publishedIdPhotoUploadOpensSystemFilePicker() {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-IdentifiedExampleBaseURL", "http://127.0.0.1:8341",
+            "-IdentifiedExampleToken", "ui-documents-upload", "-IdentifiedExampleAutostart", "YES",
+            "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        ]
+        app.launch()
+        defer { app.terminate() }
+        button("Continue verification", in: app).tap()
+        button("Continue", in: app).tap()
+        scrollToButton("Upload an ID photo", in: app).tap()
+        let pickerChrome = app.buttons.matching(NSPredicate(format: "label IN %@", ["Browse", "Cancel"])).firstMatch
+        XCTAssertTrue(pickerChrome.waitForExistence(timeout: 10), app.debugDescription)
     }
 
     func test_light_id_datepicker() { capture("id", scheme: "light", datePicker: true) }

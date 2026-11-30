@@ -1,15 +1,15 @@
 import SwiftUI
 
 /// How the verification flow looks. Every screen reads its colours, fonts and
-/// corner radius from here; the defaults reproduce the hosted web flow.
+/// corner radius from here; the defaults reproduce the hosted web flow: white
+/// pages, light headings in Figtree and olive-green pill buttons.
 ///
 /// The session's `branding.primary_color` is not applied, as on the web: this
 /// is the only theming input.
 public struct Appearance: Sendable {
     public struct Palette: Sendable {
         public var accent: Color
-        /// Text and icons on an accent-filled button. The web puts its label
-        /// colour on coral, not white.
+        /// Text and icons on an accent-filled button.
         public var onAccent: Color
         public var background: Color
         /// Cards and fields on the background.
@@ -38,23 +38,24 @@ public struct Appearance: Sendable {
             self.warning = warning
         }
 
-        /// The web flow in light mode (`frontend/tailwind.config.js` brand colours).
+        /// The hosted flow: a white page, tonal grey cards and one olive accent.
         public static let light = Palette(
-            accent: Color(hex: 0xEF6D5B), onAccent: Color(hex: 0x172A30), background: Color(hex: 0xFBFAF6), surface: .white,
-            textPrimary: Color(hex: 0x193A36), textSecondary: Color(hex: 0x56716B), border: Color(hex: 0xE2E8DF),
-            error: Color(hex: 0xDC2626), success: Color(hex: 0x237F74), warning: Color(hex: 0xD97706)
+            accent: Color(hex: 0x5B7A31), onAccent: .white, background: .white, surface: Color(hex: 0xF6F6F6),
+            textPrimary: Color(hex: 0x1B1C18), textSecondary: Color(hex: 0x5F6061), border: Color(hex: 0xCACACA),
+            error: Color(hex: 0xB3261E), success: Color(hex: 0x3B6E1F), warning: Color(hex: 0x855400)
         )
 
-        /// The web flow in dark mode.
+        /// Used only when a host opts into `.dark` or `.system`; the default
+        /// appearance is light, as the hosted flow is.
         public static let dark = Palette(
-            accent: Color(hex: 0xEF6D5B), onAccent: Color(hex: 0x172A30), background: Color(hex: 0x102A28), surface: Color(hex: 0x193A36),
-            textPrimary: Color(hex: 0xFBFAF6), textSecondary: Color(hex: 0x7A918C), border: Color(hex: 0x193A36),
-            error: Color(hex: 0xF87171), success: Color(hex: 0x40A99A), warning: Color(hex: 0xFBBF24)
+            accent: Color(hex: 0xA9C47F), onAccent: Color(hex: 0x1B1C18), background: Color(hex: 0x121310), surface: Color(hex: 0x1E1F1B),
+            textPrimary: Color(hex: 0xF2F2EE), textSecondary: Color(hex: 0xB4B5AE), border: Color(hex: 0x45463F),
+            error: Color(hex: 0xF2B8B5), success: Color(hex: 0x9CCB7A), warning: Color(hex: 0xF0C06B)
         )
     }
 
     public enum ColorSchemePreference: Sendable {
-        /// Follow the device.
+        /// `system` follows the device. The default is `light`.
         case system, light, dark
     }
 
@@ -64,7 +65,7 @@ public struct Appearance: Sendable {
     public var fontFamily: String?
     /// A font family for headings. `nil` uses `fontFamily`.
     public var headingFontFamily: String?
-    /// Buttons, fields and cards.
+    /// Fields and cards. Buttons are always pills.
     public var cornerRadius: CGFloat
     /// Whether the identified.cc lockup appears in the flow's header.
     public var showsLockup: Bool
@@ -75,9 +76,9 @@ public struct Appearance: Sendable {
         dark: Palette = .dark,
         fontFamily: String? = nil,
         headingFontFamily: String? = nil,
-        cornerRadius: CGFloat = 16,
+        cornerRadius: CGFloat = 8,
         showsLockup: Bool = true,
-        colorScheme: ColorSchemePreference = .system
+        colorScheme: ColorSchemePreference = .light
     ) {
         self.light = light
         self.dark = dark
@@ -93,9 +94,9 @@ public struct Appearance: Sendable {
         accent: Color,
         fontFamily: String? = nil,
         headingFontFamily: String? = nil,
-        cornerRadius: CGFloat = 16,
+        cornerRadius: CGFloat = 8,
         showsLockup: Bool = true,
-        colorScheme: ColorSchemePreference = .system
+        colorScheme: ColorSchemePreference = .light
     ) {
         var light = Palette.light
         var dark = Palette.dark
