@@ -7,6 +7,8 @@ package enum FlowScreen: String, CaseIterable, Sendable {
     case documents
     case selfie
     case proofOfAddress = "proof-of-address"
+    case contactEmail = "contact-email"
+    case contactPhone = "contact-phone"
     case review
 }
 
@@ -34,6 +36,7 @@ package enum FlowRules {
     /// A document counts when it is neither superseded nor rejected. A selfie
     /// captured as a named burst counts only once all three poses are present.
     package static func hasDocument(_ c: VerificationCase, _ key: String) -> Bool {
+        guard !c.replacementPendingDocuments.contains(key) else { return false }
         let documents = c.documents.filter { $0.docType == key && $0.superseded != true && $0.status != "rejected" }
         if key == DocType.selfie, documents.contains(where: { SelfieRole.all.contains($0.captureRole ?? "") }) {
             return SelfieRole.all.allSatisfy { role in documents.contains { $0.captureRole == role } }
@@ -73,17 +76,18 @@ package enum FlowRules {
         session.collectName != false
     }
 
-    package static func screens(requiredDocuments: [String], collectName: Bool) -> [FlowScreen] {
+    package static func screens(requiredDocuments: [String], collectName: Bool, requiredChecks: [String] = []) -> [FlowScreen] {
         var screens: [FlowScreen] = collectName ? [.yourName, .idDetails] : [.idDetails]
         if !documentSteps(requiredDocuments, phase: .documents).isEmpty { screens.append(.documents) }
         if requiredDocuments.contains(DocType.selfie) { screens.append(.selfie) }
         if requiredDocuments.contains(DocType.proofOfAddress) { screens.append(.proofOfAddress) }
+        screens += ContactChannel.required(in: requiredChecks).map(\.screen)
         screens.append(.review)
         return screens
     }
 
-    package static func position(of screen: FlowScreen, requiredDocuments: [String], collectName: Bool) -> StepPosition {
-        let all = screens(requiredDocuments: requiredDocuments, collectName: collectName)
+    package static func position(of screen: FlowScreen, requiredDocuments: [String], collectName: Bool, requiredChecks: [String] = []) -> StepPosition {
+        let all = screens(requiredDocuments: requiredDocuments, collectName: collectName, requiredChecks: requiredChecks)
         let index = all.firstIndex(of: screen).map { $0 + 1 } ?? 1
         return StepPosition(step: index, total: all.count)
     }

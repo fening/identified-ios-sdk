@@ -45,3 +45,22 @@ private func png(width: Int, height: Int) -> Data {
         try FilePreparation.prepare(Data("not a png".utf8), contentType: .png, maxBytes: 1 << 20)
     }
 }
+
+@Test func idPhotoKeepsOriginalBytesAndBuildsABoundedPreview() throws {
+    let data = png(width: 3000, height: 1500)
+    let photo = try FilePreparation.prepareIDPhoto(data)
+    #expect(photo.data == data)
+    #expect(photo.mimeType == "image/png")
+    #expect(photo.method == .fileUpload)
+    let preview = try #require(photo.previewData)
+    #expect(jpegSize(preview) == CGSize(width: 2000, height: 1000))
+}
+
+@Test func idPhotoRejectsUnsupportedAndOversizedFiles() {
+    #expect(throws: FilePreparationError.unreadable) {
+        try FilePreparation.prepareIDPhoto(Data("%PDF-1.4".utf8))
+    }
+    #expect(throws: FilePreparationError.tooLarge(megabytes: 15)) {
+        try FilePreparation.prepareIDPhoto(Data(count: (15 << 20) + 1))
+    }
+}

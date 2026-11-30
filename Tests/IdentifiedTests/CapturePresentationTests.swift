@@ -282,15 +282,15 @@ private func feedbackPixelCount(_ image: UIImage, in region: CGRect, fillLight: 
         #expect(value.direction == direction)
         #expect(!value.showsPoseChips && !value.frontDone && !value.leftDone && !value.rightDone)
         #expect(!value.good && !value.reached)
-        #expect(value.hint == (direction == "left" ? L10n.string("selfie.timed.left")
-                              : direction == "center" ? L10n.string("selfie.timed.center")
-                              : L10n.string("selfie.timed.right")))
+        #expect(value.hint == (direction == "left" ? L10n.application.string("selfie.timed.left")
+                              : direction == "center" ? L10n.application.string("selfie.timed.center")
+                              : L10n.application.string("selfie.timed.right")))
     }
     let waiting = SelfieCaptureEngine.Output(mode: .timedWaiting, phase: .position, update: nil,
                                              timedProgress: 0, dark: false, completed: false)
     let value = SelfiePresentation.from(output: waiting)
     #expect(value.timedProgress == nil && value.sweep == 0 && !value.showsPoseChips)
-    #expect(value.direction == "center" && value.hint == L10n.string("selfie.timed.ready"))
+    #expect(value.direction == "center" && value.hint == L10n.application.string("selfie.timed.ready"))
 }
 
 /// The live stage uses this layout, including the countdown. At 360pt high the
@@ -427,11 +427,18 @@ private func stagePixel(_ image: UIImage, x: Int, y: Int) throws -> [UInt8] {
     }
 }
 
-@MainActor @Test func cardGuidePreservesColoredFeedOutsideGuide() throws {
-    let image = try attachedCameraSnapshot(CameraPhotoStage(card: true) {
-        Color(red: 0.2, green: 0.4, blue: 0.8)
-    }, size: CGSize(width: 390, height: 844))
-    let pixel = try stagePixel(image, x: 10, y: 100)
-    #expect(pixel[2] > 150 && pixel[1] > 65 && pixel[2] > pixel[0] + 60)
+@MainActor @Test func cardGuideMasksOutsideInBothSchemesAndPreservesThePhoto() throws {
+    for scheme in [ColorScheme.light, .dark] {
+        // The SDK now defaults to light; opt into following the system so dark stays covered.
+        let stage = CameraPhotoStage(card: true) { Color(red: 0.2, green: 0.4, blue: 0.8) }
+            .environment(\.theme, Theme(appearance: Appearance(colorScheme: .system), scheme: scheme))
+            .environment(\.colorScheme, scheme)
+        let image = try attachedCameraSnapshot(stage, size: CGSize(width: 390, height: 844))
+        let inside = try stagePixel(image, x: 195, y: 422)
+        let outside = try stagePixel(image, x: 10, y: 100)
+        #expect(inside[0] < 60 && inside[1] > 90 && inside[2] > 195)
+        let expectedMask: [UInt8] = scheme == .light ? [255, 255, 255] : [18, 19, 16]
+        #expect(Array(outside.prefix(3)) == expectedMask)
+    }
 }
 #endif

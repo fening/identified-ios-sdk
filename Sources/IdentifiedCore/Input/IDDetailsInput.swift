@@ -8,23 +8,47 @@ package struct IDTypeOption: Equatable, Sendable {
 /// `frontend/src/pages/IdDetails.tsx` and `lib/extractedIdentity.ts`.
 package enum IDDetailsInput {
     package static let nationalID = "national_id"
+    package static let passport = "passport"
+    package static let otherPassportIssuer = "other"
+
+    package static func passportIssuerOptions(session: HostedSession?, idType: String?) -> [String] {
+        guard idType == passport, session?.flowTemplate?.config?.askPassportIssuer == true,
+              let codes = session?.flowTemplate?.config?.allowedPassportIssuers, !codes.isEmpty
+        else { return [] }
+        return codes + [otherPassportIssuer]
+    }
+
+    package static func passportIssuerName(_ code: String, locale: Locale) -> String {
+        guard let region = Locale(identifier: "und_\(code)").region?.identifier, region.count == 2 else { return code }
+        return locale.localizedString(forRegionCode: region) ?? code
+    }
 
     package static let catalogue = [
         IDTypeOption(key: nationalID, label: "Ghana Card"),
-        IDTypeOption(key: "passport", label: "Passport"),
+        IDTypeOption(key: passport, label: "Passport"),
         IDTypeOption(key: "drivers_license", label: "Driver's License"),
+        IDTypeOption(key: "state_id", label: "State ID"),
+        IDTypeOption(key: "permanent_resident_card", label: "Permanent Resident Card"),
+        IDTypeOption(key: "work_permit", label: "Work Permit"),
     ]
 
     package enum Problem: Equatable, Sendable {
         case missingDateOfBirth
         case missingType
         case invalidGhanaCard
+        /// A national ID number that does not fit its country's known format.
+        case invalidNationalNumber
     }
 
-    /// The catalogue in its own order, limited to the profile's allowed types.
-    /// An empty list allows everything.
-    package static func options(allowed: [String]) -> [IDTypeOption] {
-        allowed.isEmpty ? catalogue : catalogue.filter { allowed.contains($0.key) }
+    private static let faceMatchOnly: Set<String> = ["state_id", "permanent_resident_card", "work_permit"]
+
+    /// Return the allowed catalogue entries that this session can verify.
+    package static func options(allowed: [String], requiredChecks: [String] = []) -> [IDTypeOption] {
+        let faceMatchRequired = requiredChecks.contains(CheckType.biometricFaceMatch)
+        return catalogue.filter {
+            (allowed.isEmpty || allowed.contains($0.key)) &&
+            (faceMatchRequired || !faceMatchOnly.contains($0.key))
+        }
     }
 
     /// The display label sent as `id_type_display`.
@@ -41,11 +65,20 @@ package enum IDDetailsInput {
     /// The web's checks, in its order. An empty number is not checked here:
     /// the screen keeps Continue disabled until there is one, as the web's
     /// `required` attribute does.
-    package static func validate(dob: Date?, idType: String?, idNumber: String) -> Problem? {
+    /// `country` nil is Ghana, as it is on the backend.
+    package static func validate(dob: Date?, idType: String?, idNumber: String, country: String? = nil) -> Problem? {
         if dob == nil { return .missingDateOfBirth }
         guard let idType, !idType.isEmpty else { return .missingType }
-        if idType == nationalID && !isValidGhanaCard(idNumber) { return .invalidGhanaCard }
-        return nil
+        guard idType == nationalID else { return nil }
+        let issuer = IDCountries.country(country)
+        if issuer.code == IDCountries.defaultCode { return isValidGhanaCard(idNumber) ? nil : .invalidGhanaCard }
+        return IDCountries.isValidNationalNumber(idNumber, country: issuer) ? nil : .invalidNationalNumber
+    }
+
+    /// The display label sent as `id_type_display`: the country's own name
+    /// for its national ID, otherwise the catalogue label.
+    package static func label(for key: String, country: String?) -> String {
+        key == nationalID && country != nil ? IDCountries.country(country).nationalID.label : label(for: key)
     }
 
     /// `YYYY-MM-DD` for the calendar day the subject picked, in their time zone.

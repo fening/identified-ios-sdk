@@ -1,5 +1,5 @@
-Static, internally renamed instances of Google Fonts DM Sans and Outfit.
-Source: https://github.com/google/fonts/tree/main/ofl/dmsans and /ofl/outfit
-Weights: DM Sans400/500/600/700, Outfit500/600/700. DM Sans optical size14.
-Original OFL licenses and copyright retained in adjacent OFL files.
+Static, internally renamed instances of Google Fonts Figtree.
+Source: https://github.com/google/fonts/tree/main/ofl/figtree
+Weights: 300/400/500/600/700.
+Original OFL license and copyright retained in the adjacent OFL file.
 Host font overrides take precedence.

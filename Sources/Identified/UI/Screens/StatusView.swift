@@ -5,6 +5,7 @@ import SwiftUI
 /// `Status.tsx`: polls the case every 5 s until it is final. "Done" ends the
 /// flow with `completed`; a change request goes back to the checklist.
 struct StatusView: View {
+    @Environment(\.verificationCopy) private var copy
     @EnvironmentObject private var flow: FlowModel
     @Environment(\.theme) private var theme
 
@@ -12,16 +13,18 @@ struct StatusView: View {
         FlowScaffold {
             if let current = flow.verificationCase {
                 content(current, summary: StatusRules.summary(current))
+                MonitoringPrivacyControl()
+                InstallationPrivacyControl()
             } else if let error = flow.statusError {
                 ErrorText(message: error)
             } else {
-                LoadingView(text: L10n.string("status.loading"), showsHeader: false).frame(height: 200)
+                LoadingView(text: copy.string("status.loading"), showsHeader: false).frame(height: 200)
             }
         } footer: {
             if flow.verificationCase?.status == CaseStatus.changesRequested {
-                PrimaryButton(title: L10n.string("status.resubmit")) { flow.resubmit() }
+                PrimaryButton(title: copy.string("status.resubmit")) { flow.resubmit() }
             } else {
-                PrimaryButton(title: L10n.string("flow.done")) { flow.close() }
+                PrimaryButton(title: copy.string("flow.done")) { flow.close() }
             }
         }
         .navigationBarBackButtonHidden(true)
@@ -30,35 +33,48 @@ struct StatusView: View {
 
     @ViewBuilder
     private func content(_ current: VerificationCase, summary: StatusSummary) -> some View {
-        let (title, body) = copy(summary.kind)
+        let (title, body) = statusCopy(summary.kind)
+        let showsCompletion = HostedSession.FlowTemplate.showsCompletionCopy(status: current.status)
+        let completionTitle = showsCompletion ? flow.templateMessage(\.completionTitle) : nil
+        let completionBody = showsCompletion ? flow.templateMessage(\.completionBody) : nil
         VStack(spacing: 0) {
             badge(summary.tone).padding(.bottom, 28)
-            Text(title).font(theme.heading(30)).foregroundStyle(theme.palette.textPrimary).multilineTextAlignment(.center)
+            Text(verbatim: completionTitle ?? title).font(theme.heading(25)).foregroundStyle(theme.palette.textPrimary).multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
-            Text(body).font(theme.body(16)).foregroundStyle(theme.palette.textSecondary)
+            Text(verbatim: completionBody ?? body).font(theme.body(16)).foregroundStyle(theme.palette.textSecondary)
                 .lineSpacing(4).multilineTextAlignment(.center).frame(maxWidth: 304).padding(.top, 12)
+            if completionTitle != nil || completionBody != nil {
+                VStack(spacing: 4) {
+                    Text(copy.string("status.current")).font(theme.body(13, weight: .semibold))
+                    if completionTitle != nil { Text(title).font(theme.body(14, weight: .medium)) }
+                    if completionBody != nil { Text(body).font(theme.body(13)) }
+                }
+                .foregroundStyle(theme.palette.textSecondary)
+                .multilineTextAlignment(.center)
+                .padding(.top, 16)
+            }
             if let error = flow.statusError { ErrorText(message: error) }
             if summary.background.pending {
                 identityCard(current.status)
                 progressCard(
-                    title: summary.background.count == 0 ? L10n.string("status.screening.none")
-                        : summary.background.count == 1 ? L10n.format("status.screening.one", summary.background.count)
-                        : L10n.format("status.screening.many", summary.background.count),
-                    badge: L10n.string("status.badge.in_progress"),
-                    note: L10n.string("status.screening.note")
+                    title: summary.background.count == 0 ? copy.string("status.screening.none")
+                        : summary.background.count == 1 ? copy.format("status.screening.one", summary.background.count)
+                        : copy.format("status.screening.many", summary.background.count),
+                    badge: copy.string("status.badge.in_progress"),
+                    note: copy.string("status.screening.note")
                 )
             } else if current.status == CaseStatus.automatedReview {
-                progressCard(title: L10n.string("status.auto.title"), badge: L10n.string("status.badge.live"), note: L10n.string("status.auto.note"))
+                progressCard(title: copy.string("status.auto.title"), badge: copy.string("status.badge.live"), note: copy.string("status.auto.note"))
             }
             if let note = summary.reviewerNote {
-                (Text(L10n.string("status.note")).bold() + Text(" " + note))
+                (Text(copy.string("status.note")).bold() + Text(" " + note))
                     .font(theme.body(15)).foregroundStyle(theme.palette.textPrimary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(16).background(theme.palette.warning.opacity(0.1), in: RoundedRectangle(cornerRadius: theme.radius))
                     .padding(.top, 20)
             }
             if let issue = summary.reviewIssue { reason(issue) }
-            (Text(L10n.string("status.case_id")) + Text(current.id).font(.system(.footnote, design: .monospaced)))
+            (Text(copy.string("status.case_id")) + Text(current.id).font(.system(.footnote, design: .monospaced)))
                 .font(theme.body(12)).foregroundStyle(theme.palette.textSecondary)
                 .padding(.top, 24)
                 .textSelection(.enabled)
@@ -67,20 +83,20 @@ struct StatusView: View {
         .padding(.top, 24)
     }
 
-    private func copy(_ kind: StatusKind) -> (String, String) {
+    private func statusCopy(_ kind: StatusKind) -> (String, String) {
         switch kind {
-        case .fullyVerified: (L10n.string("status.fully_verified.title"), L10n.string("status.fully_verified.body"))
-        case .verified: (L10n.string("status.verified.title"), L10n.string("status.verified.body"))
-        case .notApproved: (L10n.string("status.not_approved.title"), L10n.string("status.not_approved.body"))
-        case .closed: (L10n.string("status.closed.title"), L10n.string("status.closed.body"))
-        case .automatedReview: (L10n.string("status.automated.title"), L10n.string("status.automated.body"))
-        case .manualReview: (L10n.string("status.manual.title"), L10n.string("status.manual.body"))
-        case .backgroundPending: (L10n.string("status.background_pending.title"), L10n.string("status.background_pending.body"))
-        case .inReview: (L10n.string("status.in_review.title"), L10n.string("status.in_review.body"))
-        case .submitted: (L10n.string("status.submitted.title"), L10n.string("status.submitted.body"))
-        case .changesRequested: (L10n.string("status.changes.title"), L10n.string("status.changes.body"))
-        case .backgroundInProgress: (L10n.string("status.background.title"), L10n.string("status.background.body"))
-        case .pending: (L10n.string("status.pending.title"), L10n.string("status.pending.body"))
+        case .fullyVerified: (copy.string("status.fully_verified.title"), copy.string("status.fully_verified.body"))
+        case .verified: (copy.string("status.verified.title"), copy.string("status.verified.body"))
+        case .notApproved: (copy.string("status.not_approved.title"), copy.string("status.not_approved.body"))
+        case .closed: (copy.string("status.closed.title"), copy.string("status.closed.body"))
+        case .automatedReview: (copy.string("status.automated.title"), copy.string("status.automated.body"))
+        case .manualReview: (copy.string("status.manual.title"), copy.string("status.manual.body"))
+        case .backgroundPending: (copy.string("status.background_pending.title"), copy.string("status.background_pending.body"))
+        case .inReview: (copy.string("status.in_review.title"), copy.string("status.in_review.body"))
+        case .submitted: (copy.string("status.submitted.title"), copy.string("status.submitted.body"))
+        case .changesRequested: (copy.string("status.changes.title"), copy.string("status.changes.body"))
+        case .backgroundInProgress: (copy.string("status.background.title"), copy.string("status.background.body"))
+        case .pending: (copy.string("status.pending.title"), copy.string("status.pending.body"))
         }
     }
 
@@ -92,16 +108,13 @@ struct StatusView: View {
         case .waiting: ("clock", theme.palette.textSecondary)
         }
         return ZStack {
-            Circle().fill(tone == .waiting ? theme.lilacBadge : color.opacity(0.14))
             if tone == .waiting {
-                Path { path in
-                    path.move(to: CGPoint(x: 44, y: 35))
-                    path.addLine(to: CGPoint(x: 44, y: 44))
-                    path.addLine(to: CGPoint(x: 49.5, y: 47.7))
-                }
-                .stroke(theme.palette.textPrimary, style: StrokeStyle(lineWidth: 3.6, lineCap: .round, lineJoin: .round))
+                // Every wait shows the same soft shape as the web, not a clock.
+                MorphingShape().frame(width: 68, height: 68)
             } else {
-                Image(systemName: symbol).font(.system(size: 36, weight: .regular)).foregroundStyle(color)
+                Circle().fill(tone == .success ? theme.accentSoft : color.opacity(0.14))
+                Image(systemName: symbol).font(.system(size: 36, weight: .regular))
+                    .foregroundStyle(tone == .success ? theme.palette.accent : color)
             }
         }
         .frame(width: 88, height: 88)
@@ -112,19 +125,19 @@ struct StatusView: View {
         let verified = status == CaseStatus.backgroundPending || status == CaseStatus.approved
         let review = status == CaseStatus.manualReview
         return progressCard(
-            title: L10n.string("status.identity.title"),
-            subtitle: verified ? L10n.string("status.identity.done") : review ? L10n.string("status.identity.review") : L10n.string("status.identity.running"),
-            badge: verified ? L10n.string("status.badge.verified") : review ? L10n.string("status.badge.needs_review") : L10n.string("status.badge.in_progress"),
+            title: copy.string("status.identity.title"),
+            subtitle: verified ? copy.string("status.identity.done") : review ? copy.string("status.identity.review") : copy.string("status.identity.running"),
+            badge: verified ? copy.string("status.badge.verified") : review ? copy.string("status.badge.needs_review") : copy.string("status.badge.in_progress"),
             note: nil
         )
     }
 
-    private func progressCard(title: String, subtitle: String = L10n.string("status.auto.updates"), badge: String, note: String?) -> some View {
+    private func progressCard(title: String, subtitle: String? = nil, badge: String, note: String?) -> some View {
         Card {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title).font(theme.body(14, weight: .semibold)).foregroundStyle(theme.palette.textPrimary)
-                    Text(subtitle).font(theme.body(12)).foregroundStyle(theme.palette.textSecondary)
+                    Text(subtitle ?? copy.string("status.auto.updates")).font(theme.body(12)).foregroundStyle(theme.palette.textSecondary)
                 }
                 Spacer()
                 Text(badge.uppercased()).font(theme.body(10, weight: .semibold)).tracking(1)
@@ -143,23 +156,23 @@ struct StatusView: View {
     @ViewBuilder
     private func reason(_ issue: ReviewIssue) -> some View {
         Card {
-            Text(L10n.string("status.reason.eyebrow").uppercased()).font(theme.body(11, weight: .medium)).tracking(1.3).foregroundStyle(theme.palette.textSecondary)
+            Text(copy.string("status.reason.eyebrow").uppercased()).font(theme.body(11, weight: .medium)).tracking(1.3).foregroundStyle(theme.palette.textSecondary)
             switch issue {
             case let .typeMismatch(selected, detected):
-                Text(L10n.string("status.reason.mismatch.title")).font(theme.heading(18)).foregroundStyle(theme.palette.textPrimary)
+                Text(copy.string("status.reason.mismatch.title")).font(theme.heading(18, weight: .medium)).foregroundStyle(theme.palette.textPrimary)
                 HStack {
-                    VStack(alignment: .leading) { Text(L10n.string("status.reason.selected")).font(theme.body(12)); Text(selected).bold() }
+                    VStack(alignment: .leading) { Text(copy.string("status.reason.selected")).font(theme.body(12)); Text(selected).bold() }
                     Image(systemName: "arrow.right").accessibilityHidden(true)
-                    VStack(alignment: .leading) { Text(L10n.string("status.reason.detected")).font(theme.body(12)); Text(detected).bold() }
+                    VStack(alignment: .leading) { Text(copy.string("status.reason.detected")).font(theme.body(12)); Text(detected).bold() }
                 }
                 .foregroundStyle(theme.palette.textPrimary)
-                BodyText(L10n.string("status.reason.mismatch.message"), secondary: true, size: 14)
+                BodyText(copy.string("status.reason.mismatch.message"), secondary: true, size: 14)
             case .nameNeedsConfirmation:
-                Text(L10n.string("status.reason.name.title")).font(theme.heading(18)).foregroundStyle(theme.palette.textPrimary)
-                BodyText(L10n.string("status.reason.name.message"), secondary: true, size: 14)
+                Text(copy.string("status.reason.name.title")).font(theme.heading(18, weight: .medium)).foregroundStyle(theme.palette.textPrimary)
+                BodyText(copy.string("status.reason.name.message"), secondary: true, size: 14)
             case .numberNeedsConfirmation:
-                Text(L10n.string("status.reason.number.title")).font(theme.heading(18)).foregroundStyle(theme.palette.textPrimary)
-                BodyText(L10n.string("status.reason.number.message"), secondary: true, size: 14)
+                Text(copy.string("status.reason.number.title")).font(theme.heading(18, weight: .medium)).foregroundStyle(theme.palette.textPrimary)
+                BodyText(copy.string("status.reason.number.message"), secondary: true, size: 14)
             }
         }
         // Same 24pt gap the progress cards use. Without it the card's border sat on the

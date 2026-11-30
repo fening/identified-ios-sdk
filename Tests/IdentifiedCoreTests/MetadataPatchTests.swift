@@ -16,6 +16,11 @@ private func json(_ patch: MetadataPatch) throws -> String {
         == #"{"metadata":{"dob":"1990-01-02","id_number":"GHA-123456789-0","id_type":"national_id","id_type_display":"Ghana Card","id_type_other":""}}"#)
 }
 
+@Test func encodesTheIssuingCountryWithIDDetails() throws {
+    #expect(try json(.idDetails(dob: "1990-01-02", idType: "national_id", idNumber: "70123456789", idTypeDisplay: "National ID (NIN)", idCountry: "NG"))
+        == #"{"metadata":{"dob":"1990-01-02","id_country":"NG","id_number":"70123456789","id_type":"national_id","id_type_display":"National ID (NIN)","id_type_other":""}}"#)
+}
+
 @Test func encodesAStatedAddressWithoutAbsentParts() throws {
     let address = StatedAddress(code: "GA1839124", area: "Osu", source: .currentLocation)
     #expect(try json(.statedAddress(address))

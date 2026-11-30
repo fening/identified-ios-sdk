@@ -91,9 +91,18 @@ private struct CancellingExpiryProbe: HTTPTransport {
     #expect(transport.lastRequest?.httpMethod == "GET")
 }
 
+@Test func invalidIdPhotoResponseHasItsOwnError() async {
+    let transport = StubTransport(.json(400, ["error": "Invalid photo", "code": "invalid_id_photo"]))
+    await #expect(throws: APIError.invalidIDPhoto) {
+        try await client(transport).uploadDocument(caseId: "case-1", docType: DocType.governmentId, captureRole: nil,
+                                                   data: Data([1]), mimeType: "image/jpeg", captureMethod: .fileUpload)
+    }
+}
+
 @Test func uploadsADocumentAsMultipart() async throws {
     let transport = StubTransport(.json(201, ["success": true, "documentUrl": "https://files/x"]))
-    try await client(transport).uploadDocument(caseId: "case-1", docType: "selfie", captureRole: "left", data: Data("JPEG".utf8), mimeType: "image/jpeg")
+    try await client(transport).uploadDocument(caseId: "case-1", docType: "selfie", captureRole: "left",
+                                               data: Data("JPEG".utf8), mimeType: "image/jpeg", captureMethod: .automatic)
     let request = try #require(transport.lastRequest)
     #expect(request.httpMethod == "POST")
     #expect(request.url?.path == "/api/verification/cases/case-1/documents")
@@ -103,6 +112,8 @@ private struct CancellingExpiryProbe: HTTPTransport {
     let body = request.bodyString
     #expect(body.contains("name=\"type\"\r\n\r\nselfie\r\n"))
     #expect(body.contains("name=\"capture_role\"\r\n\r\nleft\r\n"))
+    #expect(body.contains("name=\"capture_source\"\r\n\r\ncamera_auto\r\n"))
+    #expect(body.contains("name=\"capture_platform\"\r\n\r\nios\r\n"))
     #expect(body.contains("filename=\"selfie.jpg\"\r\nContent-Type: image/jpeg\r\n\r\nJPEG\r\n"))
     #expect(body.range(of: "name=\"type\"")!.lowerBound < body.range(of: "name=\"capture_role\"")!.lowerBound)
     #expect(body.range(of: "name=\"capture_role\"")!.lowerBound < body.range(of: "name=\"file\"")!.lowerBound)

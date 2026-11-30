@@ -5,6 +5,7 @@ import UIKit
 
 /// `Selfie.tsx`.
 struct SelfieView: View {
+    @Environment(\.verificationCopy) private var copy
     @EnvironmentObject private var flow: FlowModel
     @Environment(\.theme) private var theme
     @Environment(\.captureEnvironment) private var capture
@@ -17,7 +18,7 @@ struct SelfieView: View {
 
     private enum Stage: Equatable {
         case brief, camera
-        case preview([String: Data])
+        case preview([String: CapturedPhoto])
         case processing
 
         var debugName: String {
@@ -34,27 +35,28 @@ struct SelfieView: View {
         VStack(spacing: 0) {
             if stage == .processing {
                 ProcessingView(
-                    messages: [L10n.string("selfie.processing.scanning"), L10n.string("selfie.processing.matching")],
-                    detail: L10n.string("selfie.processing.detail"), variant: .faceMatch, step: .selfie
+                    messages: [copy.string("selfie.processing.scanning"), copy.string("selfie.processing.matching")],
+                    detail: copy.string("selfie.processing.detail"), variant: .faceMatch, step: .selfie
                 )
                 .navigationBarBackButtonHidden(true)
             } else {
-                FlowScaffold(title: L10n.string("selfie.title"), step: .selfie, compactTitle: true) {
+                FlowScaffold(title: copy.string("selfie.title"), subtitle: isBrief ? copy.string("selfie.lede") : nil,
+                             step: .selfie, compactTitle: !isBrief, showsFooter: stage == .brief) {
                     VStack(alignment: .leading, spacing: 16) {
                         if case let .preview(frames) = stage {
                             preview(frames)
                             HStack(spacing: 12) {
-                                SelfieReviewButton(title: L10n.string("camera.retake")) { stage = .camera }
-                                SelfieReviewButton(title: L10n.string("camera.use"), primary: true) { uploadTask = Task { await upload(frames) } }
+                                SelfieReviewButton(title: copy.string("camera.retake")) { error = nil; stage = .camera }
+                                SelfieReviewButton(title: error == nil ? copy.string("camera.use") : copy.string("camera.retry"), primary: true) { uploadTask = Task { await upload(frames) } }
                             }
                         } else {
                             brief
-                            PrimaryButton(title: L10n.string("brief.open_camera")) { error = nil; stage = .camera }
-                                .padding(.top, 8)
                         }
                         if let error { ErrorText(message: error) }
                         CapturedStripView()
                     }
+                } footer: {
+                    PrimaryButton(title: copy.string("brief.start_selfie")) { error = nil; stage = .camera }
                 }
             }
         }
@@ -73,40 +75,62 @@ struct SelfieView: View {
             })
                 .environmentObject(flow)
                 .environment(\.theme, theme)
+                .environment(\.verificationCopy, copy)
         }
     }
 
+    private var isBrief: Bool { stage == .brief }
+
+    /// "Let's make sure it's you": a face outline and two tips.
     private var brief: some View {
-        CaptureBriefView(lead: L10n.string("brief.selfie.lead"), points: [
-            L10n.string("brief.selfie.point1"), L10n.string("brief.selfie.point2"), L10n.string("brief.selfie.point3"),
-        ])
+        VStack(spacing: 20) {
+            FaceOutlineArt().frame(maxWidth: 220).frame(height: 170).frame(maxWidth: .infinity)
+            VStack(spacing: 2) {
+                tip(copy.string("selfie.tip.light"), systemImage: "sun.max")
+                tip(copy.string("selfie.tip.glasses"), systemImage: "eyeglasses")
+            }
+            .clipShape(RoundedRectangle(cornerRadius: theme.radius * 2, style: .continuous))
+        }
     }
 
-    private func preview(_ frames: [String: Data]) -> some View {
+    private func tip(_ text: String, systemImage: String) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: systemImage).font(.system(size: 17))
+                .foregroundStyle(theme.palette.textPrimary)
+                .frame(width: 40, height: 40).background(theme.palette.background, in: Circle())
+                .accessibilityHidden(true)
+            Text(text).font(theme.body(15, weight: .medium)).foregroundStyle(theme.palette.textPrimary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .background(theme.cardSurface)
+    }
+
+    private func preview(_ frames: [String: CapturedPhoto]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let data = frames[SelfieRole.center], let image = UIImage(data: data) {
+            if let data = frames[SelfieRole.center]?.data, let image = UIImage(data: data) {
                 SelfieReviewImage(image: image)
-                    .accessibilityLabel(L10n.string("selfie.review.alt"))
+                    .accessibilityLabel(copy.string("selfie.review.alt"))
                     .frame(maxWidth: .infinity, alignment: .center)
             }
-            BodyText(L10n.string("selfie.review.text"), secondary: true, size: 15)
+            BodyText(copy.string("selfie.review.text"), secondary: true, size: 15)
                 .padding(.horizontal, 4)
         }
     }
 
-    private func finished(_ frames: [String: Data]) {
+    private func finished(_ frames: [String: CapturedPhoto]) {
         #if DEBUG
         DebugLog.event("selfie.finished frames=\(frames.keys.sorted().joined(separator: ","))")
         #endif
         guard frames.count == SelfieRole.all.count else {
-            error = L10n.string("selfie.too_few")
+            error = copy.string("selfie.too_few")
             stage = .brief
             return
         }
         stage = .preview(frames)
     }
 
-    private func upload(_ frames: [String: Data]) async {
+    private func upload(_ frames: [String: CapturedPhoto]) async {
         stage = .processing
         error = nil
         #if DEBUG
@@ -127,7 +151,7 @@ struct SelfieView: View {
             DebugLog.event("selfie.upload failed \(error)")
             #endif
             guard !Task.isCancelled else { return }
-            self.error = flow.message(for: error) ?? L10n.string("selfie.error")
+            self.error = flow.message(for: error) ?? copy.string("selfie.error")
             stage = .preview(frames)
         }
     }
@@ -172,14 +196,12 @@ private struct SelfieReviewButton: View {
         Button(action: action) {
             Text(title).font(theme.body(15, weight: primary ? .semibold : .medium))
                 .multilineTextAlignment(.center)
-                .foregroundStyle(primary ? theme.palette.onAccent : theme.palette.textSecondary)
+                .foregroundStyle(primary ? theme.palette.onAccent : theme.palette.textPrimary)
                 .padding(.horizontal, 8).padding(.vertical, 12)
                 .frame(maxWidth: .infinity, minHeight: 46)
-                .background(primary ? theme.palette.accent : .clear, in: RoundedRectangle(cornerRadius: theme.radius * 0.75))
-                .overlay(RoundedRectangle(cornerRadius: theme.radius * 0.75)
-                    .stroke(primary ? .clear : theme.palette.border, lineWidth: 1))
-                .shadow(color: theme.palette.accent.opacity(primary ? 0.2 : 0), radius: 10, x: 0, y: 7)
-                .contentShape(Rectangle())
+                .background(primary ? theme.palette.accent : .clear, in: Capsule())
+                .overlay(Capsule().strokeBorder(primary ? .clear : theme.palette.border, lineWidth: 1))
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
     }

@@ -4,6 +4,7 @@ import SwiftUI
 
 /// `Review.tsx`.
 struct ReviewView: View {
+    @Environment(\.verificationCopy) private var copy
     @EnvironmentObject private var flow: FlowModel
     @Environment(\.theme) private var theme
     @State private var optIn = false
@@ -18,14 +19,14 @@ struct ReviewView: View {
             if submitting {
                 ProcessingView(
                     messages: [
-                        L10n.string("review.processing.scanning"), L10n.string("review.processing.checking"),
-                        L10n.string("review.processing.running"), L10n.string("review.processing.almost"),
+                        copy.string("review.processing.scanning"), copy.string("review.processing.checking"),
+                        copy.string("review.processing.running"), copy.string("review.processing.almost"),
                     ],
-                    detail: L10n.string("review.processing.detail"), step: .review
+                    detail: copy.string("review.processing.detail"), step: .review
                 )
                 .navigationBarBackButtonHidden(true)
             } else {
-                FlowScaffold(title: L10n.string("review.title"), subtitle: L10n.string("review.subtitle"), step: .review) {
+                FlowScaffold(title: copy.string("review.title"), subtitle: copy.string("review.subtitle"), step: .review) {
                     VStack(alignment: .leading, spacing: 14) {
                         if let session = flow.session, let current = flow.verificationCase, loaded {
                             VStack(spacing: 0) {
@@ -34,16 +35,26 @@ struct ReviewView: View {
                             .clipShape(RoundedRectangle(cornerRadius: theme.radius))
                             .overlay(RoundedRectangle(cornerRadius: theme.radius).stroke(theme.palette.border, lineWidth: 1))
                             CapturedStripView().padding(.top, 2)
+                            ForEach(flow.requiredContacts.filter { flow.verifiedContacts[$0] != true }, id: \.self) { channel in
+                                let contactCopy = copy.contact(channel)
+                                VStack(alignment: .leading, spacing: 10) {
+                                    BodyText(contactCopy.required, secondary: true, size: 14)
+                                    SecondaryButton(title: contactCopy.verify) { flow.openContact(channel) }
+                                }
+                            }
                             emailChoice
+                            MonitoringPrivacyControl()
+                            InstallationPrivacyControl()
                         } else if let error, !loaded {
                             ErrorText(message: error)
+                            SecondaryButton(title: "Try again") { Task { await load() } }
                         } else {
-                            LoadingView(text: L10n.string("review.loading"), showsHeader: false).frame(height: 140)
+                            LoadingView(text: copy.string("review.loading"), showsHeader: false).frame(height: 140)
                         }
                         if loaded, let error { ErrorText(message: error) }
                     }
                 } footer: {
-                    PrimaryButton(title: L10n.string("review.submit"), enabled: loaded && allCaptured) {
+                    PrimaryButton(title: copy.string("review.submit"), enabled: loaded && allCaptured && contactReady) {
                         submitTask = Task { await submit() }
                     }
                 }
@@ -62,11 +73,15 @@ struct ReviewView: View {
         return items(session, current).allSatisfy(\.complete)
     }
 
+    private var contactReady: Bool {
+        flow.requiredContacts.allSatisfy { flow.verifiedContacts[$0] == true }
+    }
+
     private func row(_ item: ChecklistItem) -> some View {
         HStack {
-            Text(DocLabel.text(item.key)).font(theme.body(16, weight: .medium)).foregroundStyle(theme.palette.textPrimary)
+            Text(DocLabel.text(item.key, copy: copy)).font(theme.body(16, weight: .medium)).foregroundStyle(theme.palette.textPrimary)
             Spacer()
-            Label(item.complete ? L10n.string("review.captured") : L10n.string("review.missing"),
+            Label(item.complete ? copy.string("review.captured") : copy.string("review.missing"),
                   systemImage: item.complete ? "checkmark" : "exclamationmark.circle")
                 .font(theme.body(14, weight: .medium))
                 .foregroundStyle(item.complete ? theme.palette.success : theme.palette.error)
@@ -81,14 +96,14 @@ struct ReviewView: View {
         VStack(alignment: .leading, spacing: 12) {
             Toggle(isOn: $optIn) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(L10n.string("review.email.opt_in")).font(theme.body(15, weight: .semibold)).foregroundStyle(theme.palette.textPrimary)
-                    BodyText(L10n.string("review.email.detail"), secondary: true, size: 13).lineSpacing(3)
+                    Text(copy.string("review.email.opt_in")).font(theme.body(15, weight: .semibold)).foregroundStyle(theme.palette.textPrimary)
+                    BodyText(copy.string("review.email.detail"), secondary: true, size: 13).lineSpacing(3)
                 }
             }
             .toggleStyle(InlineAgreementStyle())
             .onChange(of: optIn) { _ in error = nil }
             if optIn {
-                TextField(L10n.string("review.email.placeholder"), text: $email)
+                TextField(copy.string("review.email.placeholder"), text: $email)
                     .font(theme.body(15))
                     .foregroundStyle(theme.palette.textPrimary)
                     .keyboardType(.emailAddress)
@@ -99,8 +114,8 @@ struct ReviewView: View {
                     .frame(minHeight: 48)
                     .background(theme.palette.background, in: RoundedRectangle(cornerRadius: theme.radius * 0.75))
                     .overlay(RoundedRectangle(cornerRadius: theme.radius * 0.75).stroke(theme.palette.border, lineWidth: 1))
-                    .accessibilityLabel(L10n.string("review.email.label"))
-                BodyText(L10n.string("review.email.note"), secondary: true, size: 12).lineSpacing(3)
+                    .accessibilityLabel(copy.string("review.email.label"))
+                BodyText(copy.string("review.email.note"), secondary: true, size: 12).lineSpacing(3)
             }
         }
         .padding(16)
@@ -110,6 +125,7 @@ struct ReviewView: View {
     }
 
     private func load() async {
+        error = nil
         if !loaded {
             optIn = flow.session?.reportEmailOptIn ?? false
             email = flow.session?.reportEmail ?? ""
@@ -118,14 +134,14 @@ struct ReviewView: View {
             try await flow.loadCase()
             loaded = true
         } catch {
-            self.error = flow.message(for: error) ?? L10n.string("review.load_error")
+            self.error = flow.message(for: error) ?? copy.string("review.load_error")
         }
     }
 
     private func submit() async {
         error = nil
         if optIn && !ReviewInput.isValidEmail(email) {
-            error = L10n.string("review.email.invalid")
+            error = copy.string("review.email.invalid")
             return
         }
         submitting = true
@@ -136,7 +152,7 @@ struct ReviewView: View {
         } catch {
             guard !Task.isCancelled else { return }
             submitting = false
-            self.error = flow.message(for: error) ?? L10n.string("review.error")
+            self.error = flow.message(for: error) ?? copy.string("review.error")
         }
     }
 }

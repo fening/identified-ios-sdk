@@ -4,7 +4,7 @@ import Foundation
 /// shallowly into the session's metadata.
 package enum MetadataPatch: Encodable, Equatable, Sendable {
     case name(first: String, middle: String, last: String)
-    case idDetails(dob: String, idType: String, idNumber: String, idTypeDisplay: String)
+    case idDetails(dob: String, idType: String, idNumber: String, idTypeDisplay: String, passportIssuer: String? = nil, idCountry: String? = nil)
     case statedAddress(StatedAddress)
     case reportDelivery(optIn: Bool, email: String)
 
@@ -19,6 +19,8 @@ package enum MetadataPatch: Encodable, Equatable, Sendable {
         case idTypeOther = "id_type_other"
         case idNumber = "id_number"
         case idTypeDisplay = "id_type_display"
+        case passportIssuer = "passport_issuer"
+        case idCountry = "id_country"
         case statedAddress = "stated_address"
         case reportEmailOptIn = "report_email_opt_in"
         case reportEmail = "report_email"
@@ -32,7 +34,7 @@ package enum MetadataPatch: Encodable, Equatable, Sendable {
             try body.encode(first, forKey: .firstName)
             try body.encode(middle, forKey: .middleName)
             try body.encode(last, forKey: .lastName)
-        case let .idDetails(dob, idType, idNumber, idTypeDisplay):
+        case let .idDetails(dob, idType, idNumber, idTypeDisplay, passportIssuer, idCountry):
             try body.encode(dob, forKey: .dob)
             try body.encode(idType, forKey: .idType)
             // The web always sends an empty "other" type; the catalogue has no
@@ -40,6 +42,9 @@ package enum MetadataPatch: Encodable, Equatable, Sendable {
             try body.encode("", forKey: .idTypeOther)
             try body.encode(idNumber, forKey: .idNumber)
             try body.encode(idTypeDisplay, forKey: .idTypeDisplay)
+            if idType == IDDetailsInput.passport { try body.encodeIfPresent(passportIssuer, forKey: .passportIssuer) }
+            // The issuing country, as the web sends it (upper-case ISO alpha-2).
+            try body.encodeIfPresent(idCountry, forKey: .idCountry)
         case let .statedAddress(address):
             try body.encode(address, forKey: .statedAddress)
         case let .reportDelivery(optIn, email):

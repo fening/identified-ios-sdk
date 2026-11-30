@@ -13,47 +13,52 @@ struct Theme {
 
     var radius: CGFloat { appearance.cornerRadius }
     var progressEnd: Color {
-        palette.accent == Appearance.Palette.light.accent ? Color(hex: 0xF6BB64) : palette.accent
+        palette.accent
     }
 
     /// Decorative web surfaces fall back to the host's surface for a custom
     /// canvas; these are internal tokens, not additions to the public palette.
     private var defaultLightCanvas: Bool { palette.background == Appearance.Palette.light.background }
-    private var defaultDarkCanvas: Bool { palette.background == Appearance.Palette.dark.background }
-    var cardSurface: Color {
-        defaultLightCanvas && palette.surface == Appearance.Palette.light.surface ? palette.background : palette.surface
-    }
-    var warmSurface: Color {
-        defaultLightCanvas ? Color(hex: 0xF5F0E7) : palette.surface
-    }
+    var cardSurface: Color { palette.surface }
+    var warmSurface: Color { palette.surface }
+    /// A sunk tone for badges and empty steps (`--sunk`).
     var lilacBadge: Color {
-        defaultLightCanvas || defaultDarkCanvas ? Color(hex: 0xDCD6FF) : palette.surface
+        defaultLightCanvas ? Color(hex: 0xEDEDED) : palette.border
     }
-    var lilacSurface: Color {
-        defaultLightCanvas ? Color(hex: 0xF3F0FF) : palette.surface
-    }
+    var lilacSurface: Color { palette.surface }
+    /// Hairlines between rows and around quiet surfaces (`--line`).
     var lilacBorder: Color {
-        defaultLightCanvas ? Color(hex: 0xDCD6FF) : defaultDarkCanvas ? Color(hex: 0xDCD6FF).opacity(0.3) : palette.border
+        defaultLightCanvas ? Color(hex: 0xE6E6E6) : palette.border
     }
-    var coralHalo: Color {
-        defaultLightCanvas && palette.accent == Appearance.Palette.light.accent ? Color(hex: 0xFFF0EA) : palette.accent.opacity(0.12)
-    }
+    var coralHalo: Color { palette.accent.opacity(0.12) }
+    /// Fine print and loader sub-lines (`--faint`).
+    var faint: Color { defaultLightCanvas ? Color(hex: 0x8E8F90) : palette.textSecondary }
+    /// The loader's soft olive, or the host's accent.
+    var blob: Color { palette.accent == Appearance.Palette.light.accent ? Color(hex: 0x7C9A52) : palette.accent }
+    /// A selected row or a positive badge (`--accent-soft` on the web flow).
+    var accentSoft: Color { defaultLightCanvas ? Color(hex: 0xEEF3E6) : palette.accent.opacity(0.18) }
+    /// The illustration wash behind hero art (`#F0F3EA`).
+    var heroWash: Color { defaultLightCanvas ? Color(hex: 0xF0F3EA) : palette.surface }
+    /// The blue used for preview outlines and the "Front of …" frame label.
+    var info: Color { defaultLightCanvas ? Color(hex: 0x1A62D2) : Color(hex: 0x9DB9F2) }
 
     /// Body text at the web's sizes, scaling with Dynamic Type.
     func body(_ size: CGFloat = 16, weight: Font.Weight = .regular, relativeTo style: Font.TextStyle = .body) -> Font {
-        font(appearance.fontFamily, defaultName: Self.bodyFontName(weight), size: size, weight: weight, style: style)
+        font(appearance.fontFamily, defaultName: Self.bundledFontName(weight), size: size, weight: weight, style: style)
     }
 
-    /// Headings: the web's Outfit sizes, 30 for a screen title.
-    func heading(_ size: CGFloat = 30, weight: Font.Weight = .semibold, relativeTo style: Font.TextStyle = .largeTitle) -> Font {
-        font(appearance.headingFontFamily ?? appearance.fontFamily, defaultName: weight == .bold ? "IdentifiedOutfit-Bold" : weight == .medium ? "IdentifiedOutfit-Medium" : "IdentifiedOutfit-SemiBold", size: size, weight: weight, style: style)
+    /// Headings: large and light, 25 for a screen title, as on the web.
+    func heading(_ size: CGFloat = 25, weight: Font.Weight = .regular, relativeTo style: Font.TextStyle = .largeTitle) -> Font {
+        font(appearance.headingFontFamily ?? appearance.fontFamily, defaultName: Self.bundledFontName(weight), size: size, weight: weight, style: style)
     }
 
-    static func bodyFontName(_ weight: Font.Weight) -> String {
-        if weight == .bold || weight == .heavy || weight == .black { return "IdentifiedDMSans-Bold" }
-        if weight == .semibold { return "IdentifiedDMSans-SemiBold" }
-        if weight == .medium { return "IdentifiedDMSans-Medium" }
-        return "IdentifiedDMSans-Regular"
+    /// The bundled Figtree face for a weight.
+    static func bundledFontName(_ weight: Font.Weight) -> String {
+        if weight == .bold || weight == .heavy || weight == .black { return "IdentifiedFigtree-Bold" }
+        if weight == .semibold { return "IdentifiedFigtree-SemiBold" }
+        if weight == .medium { return "IdentifiedFigtree-Medium" }
+        if weight == .light || weight == .thin || weight == .ultraLight { return "IdentifiedFigtree-Light" }
+        return "IdentifiedFigtree-Regular"
     }
 
     private func font(_ family: String?, defaultName: String, size: CGFloat, weight: Font.Weight, style: Font.TextStyle) -> Font {

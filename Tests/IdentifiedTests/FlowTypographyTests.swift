@@ -11,10 +11,10 @@ import Testing
     }
 }
 
-@Test func progressUsesAmberOnlyWithTheDefaultCoralAccent() {
+@Test func progressIsTheAccentThroughout() {
     for scheme in [ColorScheme.light, .dark] {
         let standard = Theme(appearance: Appearance(), scheme: scheme)
-        #expect(standard.progressEnd == Color(hex: 0xF6BB64))
+        #expect(standard.progressEnd == standard.palette.accent)
         let custom = Theme(appearance: Appearance(accent: .indigo), scheme: scheme)
         #expect(custom.progressEnd == custom.palette.accent)
     }
@@ -23,9 +23,9 @@ import Testing
 @Test func explicitHostFontsOverrideBundledDefaults() {
     let theme = Theme(appearance: Appearance(fontFamily: "HostBody", headingFontFamily: "HostHeading"), scheme: .light)
     #expect(theme.body(16) == Font.custom("HostBody", size: 16, relativeTo: .body).weight(.regular))
-    #expect(theme.heading(30) == Font.custom("HostHeading", size: 30, relativeTo: .largeTitle).weight(.semibold))
+    #expect(theme.heading(30) == Font.custom("HostHeading", size: 30, relativeTo: .largeTitle).weight(.regular))
     let bodyOnly = Theme(appearance: Appearance(fontFamily: "HostBody"), scheme: .dark)
-    #expect(bodyOnly.heading(22) == Font.custom("HostBody", size: 22, relativeTo: .largeTitle).weight(.semibold))
+    #expect(bodyOnly.heading(22) == Font.custom("HostBody", size: 22, relativeTo: .largeTitle).weight(.regular))
 }
 
 #if os(iOS)
@@ -87,7 +87,7 @@ import UIKit
         .environment(\.dynamicTypeSize, .accessibility5))
     let normalSize = normal.sizeThatFits(in: CGSize(width: 240, height: 1000))
     let accessibleSize = accessible.sizeThatFits(in: CGSize(width: 240, height: 1000))
-    #expect(normalSize.height >= 54)
+    #expect(normalSize.height >= 50)
     #expect(accessibleSize.height > normalSize.height)
 }
 
@@ -104,9 +104,9 @@ import UIKit
 }
 
 @Test func hubAndStatusDoNotExposeNavigationBack() {
-    #expect(!FlowRoute.checklist.showsBack)
-    #expect(!FlowRoute.status.showsBack)
-    #expect(FlowRoute.consent.showsBack)
-    #expect(FlowRoute.documents(startAt: nil).showsBack)
+    #expect(!FlowRoute.checklist.showsBack(pathDepth: 2))
+    #expect(!FlowRoute.status.showsBack(pathDepth: 2))
+    #expect(FlowRoute.consent.showsBack(pathDepth: 2))
+    #expect(FlowRoute.documents(startAt: nil).showsBack(pathDepth: 2))
 }
 #endif

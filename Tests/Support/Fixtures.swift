@@ -6,6 +6,12 @@ import IdentifiedCore
 /// Tests start from a base object and override fields, so each test states only
 /// what it cares about.
 package enum Fixtures {
+    package static func selfiePhotos(data: Data = Data([0xFF, 0xD8])) -> [String: CapturedPhoto] {
+        Dictionary(uniqueKeysWithValues: SelfieRole.all.map { role in
+            (role, CapturedPhoto(data: data, method: role == SelfieRole.center ? .manual : .automatic))
+        })
+    }
+
     package static func sessionJSON(_ overrides: [String: Any] = [:]) -> [String: Any] {
         var base: [String: Any] = [
             "id": "sess-1",

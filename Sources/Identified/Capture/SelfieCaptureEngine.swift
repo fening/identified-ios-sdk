@@ -44,7 +44,7 @@ final class SelfieCaptureEngine: @unchecked Sendable {
     private var challenge = TurnChallenge()
     private var light = SceneLight()
     private var mode = Mode.challenge
-    private var frames: [String: Data] = [:]
+    private var frames: [String: CapturedPhoto] = [:]
     private var lastFrame: (frame: CameraFrame, captureRect: PixelRect)?
     private var lastAnalysis = -Double.infinity
     private var lastLightSample = -Double.infinity
@@ -61,7 +61,7 @@ final class SelfieCaptureEngine: @unchecked Sendable {
         lock.withLock { viewSize = size }
     }
 
-    func capturedFrames() -> [String: Data] {
+    func capturedFrames() -> [String: CapturedPhoto] {
         lock.withLock { frames }
     }
 
@@ -91,7 +91,7 @@ final class SelfieCaptureEngine: @unchecked Sendable {
     func pressShutter(at now: TimeInterval) -> Bool {
         lock.withLock {
             guard mode == .challenge, let last = lastFrame, let role = challenge.pressShutter(now: now) else { return false }
-            return capture(role, from: last.frame, captureRect: last.captureRect, at: now)
+            return capture(role, from: last.frame, captureRect: last.captureRect, at: now, method: .manual)
         }
     }
 
@@ -111,7 +111,9 @@ final class SelfieCaptureEngine: @unchecked Sendable {
             case .timed:
                 let elapsed = now - (timedStart ?? now)
                 for step in TimedTurnFallback.captures where step.at <= elapsed && frames[step.role] == nil {
-                    if let jpeg = crop(frame, captureRect: captureRect) { frames[step.role] = jpeg }
+                    if let jpeg = crop(frame, captureRect: captureRect) {
+                        frames[step.role] = CapturedPhoto(data: jpeg, method: .manual)
+                    }
                 }
                 completed = frames.count == SelfieRole.all.count
                 return Output(mode: mode, phase: completed ? .done : .position, update: nil,
@@ -126,19 +128,19 @@ final class SelfieCaptureEngine: @unchecked Sendable {
                     return Output(mode: mode, phase: .position, update: nil, timedProgress: 0, dark: light.dark, completed: false)
                 }
                 let update = challenge.update(face: face, visible: framing, now: now, captureBounds: captureRect)
-                if let role = update.capture { _ = capture(role, from: frame, captureRect: captureRect, at: now) }
+                if let role = update.capture { _ = capture(role, from: frame, captureRect: captureRect, at: now, method: .automatic) }
                 completed = update.completed
                 return Output(mode: mode, phase: challenge.phase, update: update, timedProgress: 0, dark: light.dark, completed: completed)
             }
         }
     }
 
-    private func capture(_ role: String, from frame: CameraFrame, captureRect: PixelRect, at now: TimeInterval) -> Bool {
+    private func capture(_ role: String, from frame: CameraFrame, captureRect: PixelRect, at now: TimeInterval, method: DocumentCaptureSource) -> Bool {
         guard let jpeg = crop(frame, captureRect: captureRect) else {
             challenge.captureFailed()
             return false
         }
-        frames[role] = jpeg
+        frames[role] = CapturedPhoto(data: jpeg, method: method)
         challenge.didCapture(role, at: now)
         return true
     }

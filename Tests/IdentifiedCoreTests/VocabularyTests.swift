@@ -1,9 +1,9 @@
 import Testing
 @testable import IdentifiedCore
 
-@Test func consentVersionMatchesTheWebFlow() {
-    // frontend/src/lib/consentApi.ts CONSENT_VERSION. Bump both together.
-    #expect(ConsentVersion.current == "2026-09-04")
+@Test func nativeConsentVersionsIdentifyTheWording() {
+    #expect(ConsentVersion.current == "2026-11-23-native")
+    #expect(ConsentVersion.localized(language: "fr") == "2026-11-23-native-fr")
 }
 
 @Test func vocabularyMatchesTheBackendConstants() {
