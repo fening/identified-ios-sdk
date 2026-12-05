@@ -37,7 +37,7 @@ private let grey = CIImage(color: CIColor(red: 0.5, green: 0.5, blue: 0.5)).crop
     // "Could not create inference context" (VNErrorCode 9). The detector reports that,
     // and SelfieCaptureEngine falls back to timed capture. Only that error is tolerated,
     // and only on a simulator; a device must find no face.
-    withKnownIssue("Vision's face model can't run on this simulator", isIntermittent: true) {
+    try withKnownIssue("Vision's face model can't run on this simulator", isIntermittent: true) {
         let face = try FaceLandmarkDetector().detect(in: CameraFrame(image: grey))
         #expect(face == nil)
     } matching: { issue in
