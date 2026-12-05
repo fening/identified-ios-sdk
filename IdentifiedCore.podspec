@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name = 'IdentifiedCore'
-  s.version = '0.2.0'
+  s.version = '0.3.0'
   s.summary = 'Core models and API client for Identified verification'
   s.homepage = 'https://identified.cc'
   s.license = { :type => 'MIT', :file => 'LICENSE' }

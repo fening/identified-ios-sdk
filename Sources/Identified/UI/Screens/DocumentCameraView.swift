@@ -96,7 +96,7 @@ struct DocumentCameraView: View {
     var body: some View {
         GeometryReader { geometry in
             ZStack {
-                CameraPhotoStage(card: false, hint: model.camera.state == .running ? hintText : nil) {
+                CameraPhotoStage(hint: model.camera.state == .running ? hintText : nil) {
                     CameraPreview(source: model.camera.source)
                         .overlay {
                             if let page = model.analysis?.page {

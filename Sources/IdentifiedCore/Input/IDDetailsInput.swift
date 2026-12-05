@@ -41,12 +41,15 @@ package enum IDDetailsInput {
     }
 
     private static let faceMatchOnly: Set<String> = ["state_id", "permanent_resident_card", "work_permit"]
+    /// US documents. Every issuing country here is African, so they appear only
+    /// when the profile names them, never by default.
+    private static let explicitOnly: Set<String> = ["state_id", "permanent_resident_card"]
 
     /// Return the allowed catalogue entries that this session can verify.
     package static func options(allowed: [String], requiredChecks: [String] = []) -> [IDTypeOption] {
         let faceMatchRequired = requiredChecks.contains(CheckType.biometricFaceMatch)
         return catalogue.filter {
-            (allowed.isEmpty || allowed.contains($0.key)) &&
+            (allowed.isEmpty ? !explicitOnly.contains($0.key) : allowed.contains($0.key)) &&
             (faceMatchRequired || !faceMatchOnly.contains($0.key))
         }
     }

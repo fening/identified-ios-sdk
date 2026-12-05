@@ -3,18 +3,19 @@ import IdentifiedCore
 import SwiftUI
 import UIKit
 
-/// `FlowShell.tsx`: the lockup, the step bar for numbered screens, a title and
-/// subtitle, scrolling content, and a footer pinned above the home indicator.
+/// `FlowShell.tsx`: the lockup, a title and subtitle, scrolling content,
+/// and a footer pinned above the home indicator.
 struct FlowScaffold<Content: View, Footer: View>: View {
     var title: String?
     var subtitle: String?
-    /// The numbered screen this is, for "Step N of M". Nil hides the bar.
+    /// Position context for the heading when announced by VoiceOver.
     var step: FlowScreen?
     var compactTitle = false
     /// Consent hides the lockup, as the web's does.
     var showsLockup = true
     /// False hides the footer bar when a screen has nothing to put in it.
     var showsFooter = true
+    var centersContent = false
     var onBack: (() -> Void)?
     var allowsBack = true
     @ViewBuilder var content: () -> Content
@@ -22,10 +23,12 @@ struct FlowScaffold<Content: View, Footer: View>: View {
     private var hasFooter = true
 
     @EnvironmentObject private var flow: FlowModel
+    @Environment(\.verificationCopy) private var copy
     @Environment(\.theme) private var theme
 
     init(title: String? = nil, subtitle: String? = nil, step: FlowScreen? = nil, compactTitle: Bool = false,
-         showsLockup: Bool = true, showsFooter: Bool = true, onBack: (() -> Void)? = nil, allowsBack: Bool = true,
+         showsLockup: Bool = true, showsFooter: Bool = true, centersContent: Bool = false,
+         onBack: (() -> Void)? = nil, allowsBack: Bool = true,
          @ViewBuilder content: @escaping () -> Content, @ViewBuilder footer: @escaping () -> Footer) {
         self.title = title
         self.subtitle = subtitle
@@ -33,6 +36,7 @@ struct FlowScaffold<Content: View, Footer: View>: View {
         self.compactTitle = compactTitle
         self.showsLockup = showsLockup
         self.showsFooter = showsFooter
+        self.centersContent = centersContent
         self.onBack = onBack
         self.allowsBack = allowsBack
         self.content = content
@@ -42,30 +46,14 @@ struct FlowScaffold<Content: View, Footer: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             FlowHeader(showsLockup: showsLockup, allowsBack: allowsBack, onBack: onBack)
-            if let position {
-                StepBar(position: position).padding(.horizontal, 24).padding(.top, 12)
-            }
-            // Content flows from the top at its natural height and scrolls when it exceeds
-            // the viewport. It is never stretched to the viewport or centred in it.
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    if let title {
-                        Text(title)
-                            .font(theme.heading(compactTitle ? 21 : 25)).tracking(-0.1)
-                            .foregroundStyle(theme.palette.textPrimary)
-                            .accessibilityAddTraits(.isHeader)
-                    }
-                    if let subtitle {
-                        BodyText(subtitle, secondary: true, size: 15).lineSpacing(3).padding(.top, 10)
-                    }
-                    content().padding(.top, title == nil && subtitle == nil ? 0 : (compactTitle ? 16 : 20))
+            if centersContent {
+                GeometryReader { geometry in
+                    ScrollView { scrollContent.frame(minHeight: geometry.size.height) }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 24)
-                .padding(.top, compactTitle ? 12 : 16)
-                .padding(.bottom, 24)
+            } else {
+                ScrollView { scrollContent }
+                    .scrollDismissesKeyboard(.interactively)
             }
-            .scrollDismissesKeyboard(.interactively)
             if hasFooter && showsFooter {
                 // A plain white foot, as on the web: the pill sits on the page.
                 VStack(spacing: 10, content: footer)
@@ -79,6 +67,28 @@ struct FlowScaffold<Content: View, Footer: View>: View {
         .background(theme.palette.background.ignoresSafeArea())
     }
 
+    private var scrollContent: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let title {
+                Text(title)
+                    .font(theme.heading(compactTitle ? 21 : 25)).tracking(-0.1)
+                    .foregroundStyle(theme.palette.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityValue(position.map { StepLabel.text($0, copy: copy) } ?? "")
+            }
+            if let subtitle {
+                // The web: 14.5px at leading-normal (21.75px lines), 12px under the title,
+                // plus the 2px of half-leading CSS puts above and below the lines.
+                BodyText(subtitle, secondary: true, size: 14.5).lineSpacing(4.5).padding(.top, 14).padding(.bottom, 2)
+            }
+            content().padding(.top, title == nil && subtitle == nil ? 0 : (compactTitle ? 16 : 20))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 24)
+        .padding(.top, compactTitle ? 12 : 16)
+        .padding(.bottom, 24)
+    }
+
     private var position: StepPosition? {
         guard let step, let session = flow.session else { return nil }
         return FlowRules.position(of: step, requiredDocuments: session.requiredDocuments, collectName: FlowRules.collectsName(session), requiredChecks: session.requiredChecks)
@@ -86,9 +96,13 @@ struct FlowScaffold<Content: View, Footer: View>: View {
 }
 
 extension FlowScaffold where Footer == EmptyView {
-    init(title: String? = nil, subtitle: String? = nil, step: FlowScreen? = nil, compactTitle: Bool = false, allowsBack: Bool = true, onBack: (() -> Void)? = nil,
+    init(title: String? = nil, subtitle: String? = nil, step: FlowScreen? = nil, compactTitle: Bool = false,
+         centersContent: Bool = false,
+         allowsBack: Bool = true, onBack: (() -> Void)? = nil,
          @ViewBuilder content: @escaping () -> Content) {
-        self.init(title: title, subtitle: subtitle, step: step, compactTitle: compactTitle, onBack: onBack, allowsBack: allowsBack, content: content, footer: { EmptyView() })
+        self.init(title: title, subtitle: subtitle, step: step, compactTitle: compactTitle,
+                  centersContent: centersContent, onBack: onBack, allowsBack: allowsBack,
+                  content: content, footer: { EmptyView() })
         hasFooter = false
     }
 }
@@ -103,7 +117,9 @@ enum BrandMarkAsset {
     }()
 }
 
-/// The shell owns the native hit areas; its glyphs retain the web dimensions.
+/// The hosted header (`FlowShell` header): 16pt from the top, a 40pt row with
+/// 20pt sides, the back arrow on the left and the business name with its
+/// initial badge on the right. Like the web there is no close button.
 struct FlowHeader: View {
     @Environment(\.verificationCopy) private var copy
     var showsLockup = true
@@ -122,71 +138,77 @@ struct FlowHeader: View {
                 Button {
                     if let onBack { onBack() } else if !flow.path.isEmpty { flow.path.removeLast() }
                 } label: {
-                    Image(systemName: "chevron.left").font(.system(size: 17, weight: .regular))
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                    BackArrow()
+                        .stroke(theme.palette.textPrimary, style: StrokeStyle(lineWidth: 2 * 22 / 24, lineCap: .round, lineJoin: .round))
+                        .frame(width: 22, height: 22)
+                        .frame(width: 40, height: 40).contentShape(Rectangle())
                 }
                 .accessibilityLabel(copy.string("camera.back"))
-                .padding(.leading, -12)
-            }
-            if showsLockup && theme.appearance.showsLockup {
-                HStack(spacing: 6) {
-                    if let mark = BrandMarkAsset.image {
-                        Image(uiImage: mark).renderingMode(.original)
-                            .resizable().scaledToFit().frame(width: 16, height: 16)
-                    }
-                    Text(verbatim: "identified.cc").font(theme.body(13, weight: .medium))
-                }
-                .accessibilityHidden(true)
+                // The arrow's ink starts at the header's 20pt edge.
+                .padding(.leading, -9)
             }
             Spacer(minLength: 0)
-            Button { flow.close() } label: {
-                Image(systemName: "xmark").font(.system(size: 15, weight: .regular))
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            if showsLockup {
+                if let name = flow.session?.branding?.displayName?.trimmingCharacters(in: .whitespaces), !name.isEmpty {
+                    TenantBadge(name: name, primaryColor: flow.session?.branding?.primaryColor)
+                } else if theme.appearance.showsLockup {
+                    HStack(spacing: 6) {
+                        if let mark = BrandMarkAsset.image {
+                            Image(uiImage: mark).renderingMode(.original)
+                                .resizable().scaledToFit().frame(width: 16, height: 16)
+                        }
+                        Text(verbatim: "identified.cc").font(theme.body(13, weight: .medium))
+                    }
+                    .accessibilityHidden(true)
+                }
             }
-            .accessibilityLabel(copy.string("flow.close"))
-            .padding(.trailing, -12)
         }
-        // Keep the web's 24pt header line. The un-clipped 44pt button
-        // labels extend 10pt above/below it for native touch targets.
-        .frame(height: 24)
+        .frame(minHeight: 40)
         .buttonStyle(.plain)
         .foregroundStyle(theme.palette.textSecondary)
-        .padding(.horizontal, 24)
-        .padding(.top, 8)
+        .padding(.horizontal, 20)
+        .padding(.top, 16)
         .accessibilityIdentifier("identified.flow.header")
     }
 }
 
-private struct StepBar: View {
-    @Environment(\.verificationCopy) private var copy
-    let position: StepPosition
-    @Environment(\.theme) private var theme
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            GeometryReader { geometry in
-                let count = max(position.total, 1)
-                let width = max(0, (geometry.size.width - CGFloat(count - 1) * 6) / CGFloat(count))
-                HStack(spacing: 6) {
-                    ForEach(0..<count, id: \.self) { index in
-                        Capsule().fill(theme.lilacBadge)
-                            .overlay(alignment: .leading) {
-                                if index < position.step {
-                                    theme.progressEnd
-                                }
-                            }
-                            .frame(width: width, height: 4)
-                            .clipShape(Capsule())
-                    }
-                }
-            }
-            .frame(height: 4)
-            Text(StepLabel.text(position, copy: copy).uppercased())
-                .font(theme.body(11, weight: .medium)).tracking(1.3)
-                .foregroundStyle(theme.palette.textSecondary)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(StepLabel.text(position, copy: copy))
+/// The web's "M20 12H4m6-6-6 6 6 6" in a 24-unit box.
+struct BackArrow: Shape {
+    func path(in rect: CGRect) -> Path {
+        let u = rect.width / 24
+        var path = Path()
+        path.move(to: CGPoint(x: 20 * u, y: 12 * u)); path.addLine(to: CGPoint(x: 4 * u, y: 12 * u))
+        path.move(to: CGPoint(x: 10 * u, y: 6 * u)); path.addLine(to: CGPoint(x: 4 * u, y: 12 * u))
+        path.addLine(to: CGPoint(x: 10 * u, y: 18 * u))
+        return path
     }
 }
+
+/// The web `TenantBadge`: the name in 13pt, then a 24pt disc with its initial.
+struct TenantBadge: View {
+    let name: String
+    let primaryColor: String?
+    @Environment(\.theme) private var theme
+
+    private var tint: Color {
+        guard var hex = primaryColor?.trimmingCharacters(in: .whitespaces), hex.hasPrefix("#") else { return Color(hex: 0xE8590C) }
+        hex.removeFirst()
+        if hex.count == 3 { hex = hex.map { "\($0)\($0)" }.joined() }
+        guard hex.count == 6, let value = UInt32(hex, radix: 16) else { return Color(hex: 0xE8590C) }
+        return Color(hex: value)
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(name).font(theme.body(13, weight: .medium)).lineLimit(1)
+            Text(String(name.prefix(1)).uppercased())
+                .font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
+                .frame(width: 24, height: 24)
+                .background(Circle().fill(tint))
+                .accessibilityHidden(true)
+        }
+        .accessibilityIdentifier("identified.tenant.badge")
+    }
+}
+
 #endif

@@ -7,10 +7,10 @@ import IdentifiedCore
 /// pixels. Pupils stand in for InsightFace's eye points, and the lowest point
 /// of the nose crest for its nose tip.
 final class FaceLandmarkDetector: @unchecked Sendable {
-    func detect(in frame: CameraFrame) -> IdentifiedCore.FaceObservation? {
+    func detect(in frame: CameraFrame) throws -> IdentifiedCore.FaceObservation? {
         let request = VNDetectFaceLandmarksRequest()
         let handler = VNImageRequestHandler(ciImage: frame.image, orientation: .up)
-        do { try handler.perform([request]) } catch { return nil }
+        try handler.perform([request])
         guard
             let face = request.results?.max(by: { $0.boundingBox.width < $1.boundingBox.width }),
             let landmarks = face.landmarks,

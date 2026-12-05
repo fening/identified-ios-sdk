@@ -2,7 +2,8 @@ import Foundation
 import IdentifiedCore
 
 protocol FaceDetecting: Sendable {
-    func detect(in frame: CameraFrame) -> IdentifiedCore.FaceObservation?
+    /// Nil when the frame has no usable face; throws when the detector itself failed.
+    func detect(in frame: CameraFrame) throws -> IdentifiedCore.FaceObservation?
 }
 
 extension FaceLandmarkDetector: FaceDetecting {}
@@ -33,14 +34,16 @@ final class SelfieCaptureEngine: @unchecked Sendable {
 
     /// Vision on every frame is wasted work; ten analyses a second is smooth.
     static let analysisInterval: TimeInterval = 0.1
-    /// No landmarks at all for this long, with frames arriving, means the
-    /// detector cannot work here.
+    /// The detector failing on every frame for this long means it cannot work
+    /// here, as when the web's face model fails to load. Merely not seeing a
+    /// face is not a failure: the challenge keeps asking for one.
     static let fallbackAfter: TimeInterval = 5
 
     private let detector: FaceDetecting
     private let renderer = FrameRenderer()
     private let lock = NSLock()
     private var viewSize: PixelSize?
+    private var fillsView = false
     private var challenge = TurnChallenge()
     private var light = SceneLight()
     private var mode = Mode.challenge
@@ -50,15 +53,19 @@ final class SelfieCaptureEngine: @unchecked Sendable {
     private var lastLightSample = -Double.infinity
     private var firstFrameAt: TimeInterval?
     private var timedStart: TimeInterval?
-    private var sawFace = false
+    private var detectorWorked = false
     private var completed = false
 
     init(detector: FaceDetecting = FaceLandmarkDetector()) {
         self.detector = detector
     }
 
-    func setViewSize(_ size: PixelSize) {
-        lock.withLock { viewSize = size }
+    /// `fill`: the preview fills the view, trimming the picture, rather than fitting it whole.
+    func setViewSize(_ size: PixelSize, fill: Bool = false) {
+        lock.withLock {
+            viewSize = size
+            fillsView = fill
+        }
     }
 
     func capturedFrames() -> [String: CapturedPhoto] {
@@ -98,8 +105,8 @@ final class SelfieCaptureEngine: @unchecked Sendable {
     func process(_ frame: CameraFrame, at now: TimeInterval) -> Output? {
         lock.withLock {
             guard !completed, let viewSize,
-                  let framing = CaptureGeometry.selfieFramingRect(source: frame.size, stage: viewSize),
-                  let captureRect = CaptureGeometry.selfieCaptureRect(source: frame.size, stage: viewSize) else { return nil }
+                  let framing = CaptureGeometry.selfieFramingRect(source: frame.size, stage: viewSize, fill: fillsView),
+                  let captureRect = CaptureGeometry.selfieCaptureRect(source: frame.size, stage: viewSize, fill: fillsView) else { return nil }
             lastFrame = (frame, captureRect)
             let started = firstFrameAt ?? now
             firstFrameAt = started
@@ -121,9 +128,14 @@ final class SelfieCaptureEngine: @unchecked Sendable {
             case .challenge:
                 guard now - lastAnalysis >= Self.analysisInterval else { return nil }
                 lastAnalysis = now
-                let face = detector.detect(in: frame)
-                if face != nil { sawFace = true }
-                if !sawFace, now - started >= Self.fallbackAfter {
+                let face: IdentifiedCore.FaceObservation?
+                do {
+                    face = try detector.detect(in: frame)
+                    detectorWorked = true
+                } catch {
+                    face = nil
+                }
+                if !detectorWorked, now - started >= Self.fallbackAfter {
                     mode = .timedWaiting
                     return Output(mode: mode, phase: .position, update: nil, timedProgress: 0, dark: light.dark, completed: false)
                 }

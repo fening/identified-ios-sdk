@@ -13,14 +13,35 @@ package enum StatusTone: Equatable, Sendable {
 /// `getApplicantReviewIssue`: an applicant-safe reason for manual review. Raw
 /// mismatch strings can hold full ID numbers and are never shown.
 package enum ReviewIssue: Equatable, Sendable {
-    case typeMismatch(selected: String, detected: String)
+    case typeMismatch(selected: String?, detected: String?)
     case nameNeedsConfirmation
     case numberNeedsConfirmation
+}
+
+package enum ScreeningState: String, Equatable, Sendable {
+    case running, needsYou = "needs_you", clear, inReview = "in_review"
+
+    fileprivate var rank: Int {
+        switch self {
+        case .needsYou: 3
+        case .running: 2
+        case .inReview: 1
+        case .clear: 0
+        }
+    }
+}
+
+/// One search the subject can see, with the two licence searches merged.
+package struct ScreeningItem: Equatable, Sendable {
+    package var kind: String
+    package var state: ScreeningState
 }
 
 package struct BackgroundProgress: Equatable, Sendable {
     package var pending: Bool
     package var count: Int
+    /// `screeningItems` in `frontend/src/lib/backgroundProgress.ts`. Empty until the report lists searches.
+    package var items: [ScreeningItem] = []
 }
 
 package struct StatusSummary: Equatable, Sendable {
@@ -72,7 +93,42 @@ package enum StatusRules {
             return status == "pending" || status == "awaiting_subject"
         }.count
         let reportPending = background?["status"] as? String == "pending"
-        return BackgroundProgress(pending: count > 0 || reportPending || check.status == "pending", count: count)
+        return BackgroundProgress(pending: count > 0 || reportPending || check.status == "pending", count: count,
+                                  items: screeningItems(screenings))
+    }
+
+    private static let screeningOrder = ["global_watchlist", "driving_licence", "criminal_record", "proof_of_address"]
+
+    /// One row per kind, keeping the least finished state. A "consider" verdict
+    /// reads as in review, never as a finding.
+    package static func screeningItems(_ screenings: [Any]) -> [ScreeningItem] {
+        var byKind: [String: ScreeningState] = [:]
+        for value in screenings {
+            guard let screening = value as? [String: Any], let raw = screening["kind"] as? String else { continue }
+            let status = screening["status"] as? String
+            if status == "cancelled" { continue }
+            let kind = raw == "driving_licence_authority" ? "driving_licence" : raw
+            let state: ScreeningState = switch status {
+            case "pending": .running
+            case "awaiting_subject": .needsYou
+            case "clear", "complete": .clear
+            default: .inReview
+            }
+            if let current = byKind[kind], current.rank >= state.rank { continue }
+            byKind[kind] = state
+        }
+        func rank(_ kind: String) -> Int { screeningOrder.firstIndex(of: kind) ?? screeningOrder.count }
+        return byKind.map { ScreeningItem(kind: $0.key, state: $0.value) }
+            .sorted { rank($0.kind) != rank($1.kind) ? rank($0.kind) < rank($1.kind) : $0.kind < $1.kind }
+    }
+
+    package static func confirmedRegistry(for current: VerificationCase, details: HostedSession.IDDetails?) -> String? {
+        guard details?.idType == IDDetailsInput.nationalID,
+              IDCountries.country(details?.idCountry).code == IDCountries.defaultCode,
+              current.checks.contains(where: {
+                  $0.checkType == CheckType.biometricFaceMatch && $0.provider == "nia" && $0.status == "passed"
+              }) else { return nil }
+        return IDCountries.country(details?.idCountry).nationalID.registry
     }
 
     package static func reviewIssue(_ c: VerificationCase) -> ReviewIssue? {
@@ -80,7 +136,10 @@ package enum StatusRules {
         let selected = parsed["selected_id_type"] as? String ?? ""
         let detected = parsed["detected_id_type"] as? String ?? ""
         if !selected.isEmpty, !detected.isEmpty, selected != detected {
-            return .typeMismatch(selected: IDDetailsInput.label(for: selected), detected: IDDetailsInput.label(for: detected))
+            return .typeMismatch(
+                selected: IDDetailsInput.catalogue.first { $0.key == selected }?.label,
+                detected: IDDetailsInput.catalogue.first { $0.key == detected }?.label
+            )
         }
         let nameStatus = (parsed["name_comparison"] as? [String: Any])?["status"] as? String
         if nameStatus == "needs_review" || nameStatus == "unavailable" { return .nameNeedsConfirmation }

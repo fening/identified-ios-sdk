@@ -290,7 +290,7 @@ final class FlowModel: ObservableObject {
     }
 
     var canPhotographAfterIDDetails: Bool {
-        guard caseId != nil, let session else { return false }
+        guard caseId != nil, let session, path.dropLast().last != .review else { return false }
         return FlowRouting.cameraDocumentAfterIDDetails(session: session, mode: mode) != nil
     }
 
@@ -398,6 +398,10 @@ final class FlowModel: ObservableObject {
     /// A screen finished its work: go where the flow goes next.
     func completed(_ screen: FlowScreen) {
         guard let session else { return }
+        if path.dropLast().last == .review && (screen == .yourName || screen == .idDetails) {
+            path.removeLast()
+            return
+        }
         go(FlowRouting.afterCompleting(screen, session: session, mode: mode))
     }
 

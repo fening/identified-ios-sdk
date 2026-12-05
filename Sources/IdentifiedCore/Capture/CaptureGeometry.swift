@@ -49,9 +49,18 @@ package enum CaptureGeometry {
         stage.height > stage.width ? min(stage.height, stage.width / sourceAspect) / 2 : stage.height / 2
     }
 
-    /// Guide-centred coordinates for face checks; includes virtual letterbox pixels.
-    package static func selfieFramingRect(source: PixelSize, stage: PixelSize) -> PixelRect? {
-        aspectFitStageRect(source: source, stage: stage)
+    /// Guide-centred coordinates for face checks. A fitted stage includes virtual letterbox
+    /// pixels; a filled one (the inline frame) is the part of the camera picture it shows.
+    package static func selfieFramingRect(source: PixelSize, stage: PixelSize, fill: Bool = false) -> PixelRect? {
+        fill ? visibleRect(source: source, view: stage) : aspectFitStageRect(source: source, stage: stage)
+    }
+
+    /// The inline selfie frame on a phone is never taller than square, as on the web.
+    package static let minSelfieFrameAspect = 1.0
+
+    /// A portrait camera fills a square frame, trimmed top and bottom; a landscape one shows whole.
+    package static func selfieFrameAspect(_ sourceAspect: Double) -> Double {
+        sourceAspect.isFinite && sourceAspect > 0 ? max(sourceAspect, minSelfieFrameAspect) : minSelfieFrameAspect
     }
 
     /// Map the full-source ID guide into a still whose aspect may differ from video.
@@ -63,11 +72,26 @@ package enum CaptureGeometry {
     }
 
     /// The full-stage guide plus bleed, bounded to actual camera pixels.
-    package static func selfieCaptureRect(source: PixelSize, stage: PixelSize) -> PixelRect? {
-        guard let virtual = selfieFramingRect(source: source, stage: stage) else { return nil }
+    package static func selfieCaptureRect(source: PixelSize, stage: PixelSize, fill: Bool = false) -> PixelRect? {
+        guard let virtual = selfieFramingRect(source: source, stage: stage, fill: fill) else { return nil }
         let side = min(2 * ringFraction * min(virtual.width, virtual.height) * 1.2, min(source.width, source.height))
         return PixelRect(x: max(0, min(source.width - side, virtual.midX - side / 2)),
                          y: max(0, min(source.height - side, virtual.midY - side / 2)), width: side, height: side)
+    }
+
+    /// The ID viewfinder is never narrower than 4:3 landscape (web `MIN_CARD_FRAME_ASPECT`).
+    package static let minCardFrameAspect = 4.0 / 3.0
+
+    /// A landscape camera shows whole; a portrait phone camera fills a 4:3 landscape frame.
+    package static func cardFrameAspect(_ sourceAspect: Double) -> Double {
+        sourceAspect.isFinite && sourceAspect > 0 ? max(sourceAspect, minCardFrameAspect) : minCardFrameAspect
+    }
+
+    /// What the ID frame shows, and so what is analysed and kept: all of it, or a centred band.
+    package static func cardSourceRect(source: PixelSize) -> PixelRect? {
+        guard source.width > 0, source.height > 0 else { return nil }
+        let height = min(source.height, source.width / cardFrameAspect(source.width / source.height))
+        return PixelRect(x: 0, y: (source.height - height) / 2, width: source.width, height: height)
     }
 
     /// The part of a `source` frame an aspect-fill preview of `view` shows.
@@ -87,8 +111,8 @@ package enum CaptureGeometry {
         aspectRatio: Double = CardDetector.aspectRatio,
         margin: Double = 1.08
     ) -> PixelRect {
-        let width = min(visible.width * widthFraction * margin, visible.width)
-        let height = min(width / aspectRatio, visible.height)
+        let width = min(visible.width * widthFraction * margin, visible.width, visible.height * aspectRatio)
+        let height = width / aspectRatio
         return PixelRect(x: visible.x + (visible.width - width) / 2, y: visible.y + (visible.height - height) / 2, width: width, height: height)
     }
 

@@ -9,6 +9,7 @@ package struct HostedSession: Decodable, Equatable, Sendable {
     package struct Branding: Decodable, Equatable, Sendable {
         package var displayName: String?
         package var primaryColor: String?
+        package var supportEmail: String?
     }
 
     package struct IDDetails: Decodable, Equatable, Sendable {

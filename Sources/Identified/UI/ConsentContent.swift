@@ -13,6 +13,30 @@ enum ConsentContent {
         session.branding?.displayName.flatMap { $0.isEmpty ? nil : $0 } ?? copy.string("consent.brand_fallback")
     }
 
+    static func summary(_ session: HostedSession, copy: L10n) -> [(label: String, value: String)] {
+        let flags = Flags(session)
+        var collected = [copy.string("consent.summary.photos")]
+        if flags.biometric { collected.append(copy.string("consent.summary.selfie")) }
+        if flags.proofOfAddress { collected.append(copy.string("consent.summary.address")) }
+        if session.requiredChecks.contains(CheckType.contactEmail) { collected.append(copy.string("consent.summary.email")) }
+        if session.requiredChecks.contains(CheckType.contactPhone) { collected.append(copy.string("consent.summary.phone")) }
+        let description = collected.count > 1
+            ? copy.format("consent.summary.and", collected.dropLast().joined(separator: ", "), collected[collected.count - 1])
+            : collected[0]
+        let country = IDCountries.country(session.idDetails?.idCountry)
+        let checked = country.nationalID.registry.map {
+            copy.format("consent.summary.registry", country.name(language: copy.language), $0)
+        } ?? copy.string("consent.summary.official")
+        var rows = [
+            (copy.string("consent.summary.collect"), description),
+            (copy.string("consent.summary.checked"), checked),
+        ]
+        if flags.background { rows.append((copy.string("consent.summary.searched"), copy.string("consent.summary.sources"))) }
+        rows.append((copy.string("consent.summary.shared"), copy.format("consent.summary.only", brand(session, copy: copy))))
+        rows.append((copy.string("consent.summary.kept"), copy.string("consent.summary.years")))
+        return rows
+    }
+
     static func sections(_ session: HostedSession, copy: L10n = .application) -> [ConsentSection] {
         let brand = brand(session, copy: copy)
         // Opens a sentence, so "this business" becomes "This business" (the web leaves it lowercase).

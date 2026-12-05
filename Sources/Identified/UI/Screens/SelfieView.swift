@@ -21,6 +21,8 @@ struct SelfieView: View {
         case preview([String: CapturedPhoto])
         case processing
 
+        var isPreview: Bool { if case .preview = self { true } else { false } }
+
         var debugName: String {
             switch self {
             case .brief: "brief"
@@ -33,22 +35,26 @@ struct SelfieView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if stage == .processing {
+            if stage == .camera {
+                // In the page, as the hosted flow shows it on a phone.
+                SelfieCameraView(environment: capture, onComplete: finished, close: {
+                    #if DEBUG
+                    DebugLog.event("selfie.camera close")
+                    #endif
+                    stage = .brief
+                })
+            } else if stage == .processing {
                 ProcessingView(
                     messages: [copy.string("selfie.processing.scanning"), copy.string("selfie.processing.matching")],
                     detail: copy.string("selfie.processing.detail"), variant: .faceMatch, step: .selfie
                 )
                 .navigationBarBackButtonHidden(true)
             } else {
-                FlowScaffold(title: copy.string("selfie.title"), subtitle: isBrief ? copy.string("selfie.lede") : nil,
-                             step: .selfie, compactTitle: !isBrief, showsFooter: stage == .brief) {
+                FlowScaffold(title: stage.isPreview ? copy.string("selfie.review.title") : copy.string("selfie.title"), subtitle: isBrief ? copy.string("selfie.lede") : nil,
+                             step: .selfie, compactTitle: !isBrief) {
                     VStack(alignment: .leading, spacing: 16) {
                         if case let .preview(frames) = stage {
                             preview(frames)
-                            HStack(spacing: 12) {
-                                SelfieReviewButton(title: copy.string("camera.retake")) { error = nil; stage = .camera }
-                                SelfieReviewButton(title: error == nil ? copy.string("camera.use") : copy.string("camera.retry"), primary: true) { uploadTask = Task { await upload(frames) } }
-                            }
                         } else {
                             brief
                         }
@@ -56,7 +62,14 @@ struct SelfieView: View {
                         CapturedStripView()
                     }
                 } footer: {
-                    PrimaryButton(title: copy.string("brief.start_selfie")) { error = nil; stage = .camera }
+                    if case let .preview(frames) = stage {
+                        PrimaryButton(title: error == nil ? copy.string("camera.use") : copy.string("capture.retry_upload")) {
+                            uploadTask = Task { await upload(frames) }
+                        }
+                        SecondaryButton(title: copy.string("camera.retake")) { error = nil; stage = .camera }
+                    } else if isBrief {
+                        PrimaryButton(title: copy.string("brief.start_selfie")) { error = nil; stage = .camera }
+                    }
                 }
             }
         }
@@ -66,25 +79,14 @@ struct SelfieView: View {
         .onDisappear { DebugLog.event("selfie.view \(debugID) disappear stage=\(stage.debugName)") }
         .onChange(of: stage) { DebugLog.event("selfie.view \(debugID) stage=\($0.debugName)") }
         #endif
-        .fullScreenCover(isPresented: Binding(get: { stage == .camera }, set: { if !$0 && stage == .camera { stage = .brief } })) {
-            SelfieCameraView(environment: capture, onComplete: finished, close: {
-                #if DEBUG
-                DebugLog.event("selfie.camera close")
-                #endif
-                stage = .brief
-            })
-                .environmentObject(flow)
-                .environment(\.theme, theme)
-                .environment(\.verificationCopy, copy)
-        }
     }
 
     private var isBrief: Bool { stage == .brief }
 
-    /// "Let's make sure it's you": a face outline and two tips.
+    /// "Let's make sure it's you": the pose sequence and two tips.
     private var brief: some View {
         VStack(spacing: 20) {
-            FaceOutlineArt().frame(maxWidth: 220).frame(height: 170).frame(maxWidth: .infinity)
+            SelfiePoseGuide()
             VStack(spacing: 2) {
                 tip(copy.string("selfie.tip.light"), systemImage: "sun.max")
                 tip(copy.string("selfie.tip.glasses"), systemImage: "eyeglasses")
@@ -162,10 +164,14 @@ struct SelfieReviewImage: View {
     let image: UIImage
     @Environment(\.theme) private var theme
 
+    /// The web's `max-h-[52dvh] w-full object-contain rounded-2xl` with a hairline border:
+    /// as wide as the page, capped at 52% of the screen, the whole photo inside.
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: theme.radius)
-        return SelfieReviewLayout(aspect: image.size.width / max(1, image.size.height)) {
-            Image(uiImage: image).resizable()
+        let shape = RoundedRectangle(cornerRadius: theme.radius * 2, style: .continuous)
+        return SelfieReviewLayout(aspect: image.size.width / max(1, image.size.height),
+                                  maxHeight: UIScreen.main.bounds.height * 0.52) {
+            Image(uiImage: image).resizable().scaledToFit()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .clipShape(shape)
                 .overlay(shape.strokeBorder(theme.palette.border, lineWidth: 1))
         }
@@ -174,11 +180,11 @@ struct SelfieReviewImage: View {
 
 private struct SelfieReviewLayout: Layout {
     let aspect: CGFloat
+    let maxHeight: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let maxHeight = min(320, proposal.height ?? 320)
-        let width = min(proposal.width ?? maxHeight * aspect, maxHeight * aspect)
-        return CGSize(width: width, height: width / aspect)
+        let width = proposal.width ?? maxHeight * aspect
+        return CGSize(width: width, height: min(width / max(aspect, 0.01), maxHeight))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
@@ -186,24 +192,87 @@ private struct SelfieReviewLayout: Layout {
     }
 }
 
-private struct SelfieReviewButton: View {
-    let title: String
-    var primary = false
-    let action: () -> Void
+private struct SelfiePoseGuide: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.verificationCopy) private var copy
     @Environment(\.theme) private var theme
+    @State private var pose = Pose.center
+    @State private var playback = 0
+
+    private enum Pose: String, CaseIterable {
+        case center, left, right
+    }
 
     var body: some View {
-        Button(action: action) {
-            Text(title).font(theme.body(15, weight: primary ? .semibold : .medium))
-                .multilineTextAlignment(.center)
-                .foregroundStyle(primary ? theme.palette.onAccent : theme.palette.textPrimary)
-                .padding(.horizontal, 8).padding(.vertical, 12)
-                .frame(maxWidth: .infinity, minHeight: 46)
-                .background(primary ? theme.palette.accent : .clear, in: Capsule())
-                .overlay(Capsule().strokeBorder(primary ? .clear : theme.palette.border, lineWidth: 1))
-                .contentShape(Capsule())
+        VStack(spacing: 4) {
+            Group {
+                if reduceMotion {
+                    HStack(alignment: .top, spacing: 8) {
+                        ForEach(Pose.allCases, id: \.self) { pose in
+                            tile(pose, diameter: 64)
+                        }
+                    }
+                } else {
+                    tile(pose, diameter: 124)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(copy.string("selfie.guide.a11y"))
+            .accessibilityAddTraits(.isImage)
+            if !reduceMotion {
+                Button {
+                    playback += 1
+                } label: {
+                    Text(copy.string("selfie.guide.replay"))
+                        .font(theme.body(13, weight: .medium))
+                        .foregroundStyle(theme.palette.accent)
+                        .padding(.horizontal, 8)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
         }
-        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity)
+        .task(id: reduceMotion ? nil : playback) {
+            guard !reduceMotion else { return }
+            pose = .center
+            for next in [Pose.left, .center, .right, .center] {
+                do {
+                    try await Task.sleep(for: .milliseconds(1050))
+                } catch { return }
+                withAnimation(.easeInOut(duration: 0.25)) { pose = next }
+            }
+        }
+    }
+
+    private func tile(_ pose: Pose, diameter: CGFloat) -> some View {
+        VStack(spacing: 6) {
+            ZStack {
+                Circle().fill(theme.heroWash)
+                if let image = CameraFaceGuideAssets.image(direction: pose.rawValue) {
+                    Image(uiImage: image).renderingMode(.template).resizable().scaledToFit()
+                        .foregroundStyle(theme.palette.textPrimary)
+                        .padding(diameter / 10)
+                        .id(pose)
+                        .transition(.opacity)
+                }
+            }
+            .frame(width: diameter, height: diameter)
+            Text(label(pose))
+                .font(theme.body(12, weight: .medium))
+                .multilineTextAlignment(.center)
+                .foregroundStyle(theme.palette.textPrimary)
+                .frame(maxWidth: reduceMotion ? .infinity : 180)
+        }
+    }
+
+    private func label(_ pose: Pose) -> String {
+        switch pose {
+        case .center: copy.string("selfie.guide.center")
+        case .left: copy.string("selfie.guide.left")
+        case .right: copy.string("selfie.guide.right")
+        }
     }
 }
 #endif

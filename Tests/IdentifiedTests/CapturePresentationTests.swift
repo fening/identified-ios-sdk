@@ -291,6 +291,9 @@ private func feedbackPixelCount(_ image: UIImage, in region: CGRect, fillLight: 
     let value = SelfiePresentation.from(output: waiting)
     #expect(value.timedProgress == nil && value.sweep == 0 && !value.showsPoseChips)
     #expect(value.direction == "center" && value.hint == L10n.application.string("selfie.timed.ready"))
+    // The fallback keeps its hint on one line so the subtitle clears the start button.
+    #expect(value.singleLineHint)
+    #expect(!SelfiePresentation.from(output: nil).singleLineHint)
 }
 
 /// The live stage uses this layout, including the countdown. At 360pt high the
@@ -358,13 +361,11 @@ private func feedbackPixelCount(_ image: UIImage, in region: CGRect, fillLight: 
                 let data = try #require(image.pngData())
                 try data.write(to: directory.appendingPathComponent("\(schemeName)-camera-\(name)-\(Int(size.width))x\(Int(size.height)).png"))
             }
-            for card in [true, false] {
-                let view = CameraPhotoStage(card: card, ready: card, hint: card ? "Fit all four edges inside the frame" : "Looks sharp — take the photo") { Color.black }
-                    .frame(width: size.width, height: size.height)
-                let image = try attachedCameraSnapshot(view.environment(\.theme, Theme(appearance: Appearance(), scheme: scheme)).environment(\.colorScheme, scheme), size: size)
-                let data = try #require(image.pngData())
-                try data.write(to: directory.appendingPathComponent("\(schemeName)-camera-\(card ? "card" : "document")-\(Int(size.width))x\(Int(size.height)).png"))
-            }
+            let documentStage = CameraPhotoStage(hint: "Looks sharp — take the photo") { Color.black }
+                .environment(\.theme, Theme(appearance: Appearance(), scheme: scheme)).environment(\.colorScheme, scheme)
+            let documentImage = try attachedCameraSnapshot(documentStage, size: size)
+            try #require(documentImage.pngData()).write(to: directory.appendingPathComponent(
+                "\(schemeName)-camera-document-\(Int(size.width))x\(Int(size.height)).png"))
             let error = ZStack {
                 SelfieCameraStage(presentation: .init()) { Color.black }
                 CameraProblemView(state: .denied, retry: {}).background(.black)
@@ -406,7 +407,7 @@ private func stagePixel(_ image: UIImage, x: Int, y: Int) throws -> [UInt8] {
     return rgba
 }
 
-@MainActor @Test func selfieGuideHidesColoredFeedOutsideCircle() throws {
+@MainActor @Test func selfieOnlyMasksColoredFeedWhileUsingFillLight() throws {
     let size = CGSize(width: 390, height: 844)
     for fillLight in [false, true] {
         let stage = SelfieCameraStage(presentation: .init(phase: .position, fillLight: fillLight)) {
@@ -415,7 +416,11 @@ private func stagePixel(_ image: UIImage, x: Int, y: Int) throws -> [UInt8] {
         let image = try attachedCameraSnapshot(
             stage.frame(width: size.width, height: size.height), size: size)
         let outside = try stagePixel(image, x: 20, y: 260)
-        #expect(outside.prefix(3).allSatisfy { fillLight ? $0 > 245 : $0 < 10 })
+        if fillLight {
+            #expect(outside.prefix(3).allSatisfy { $0 > 245 })
+        } else {
+            #expect(outside[2] > 150 && outside[2] > outside[0] + 60)
+        }
         let feed = try stagePixel(image, x: 110, y: 260)
         #expect(feed[2] > 150 && feed[2] > feed[0] + 60)
         let radius = CaptureGeometry.ringFraction * size.width
@@ -427,18 +432,30 @@ private func stagePixel(_ image: UIImage, x: Int, y: Int) throws -> [UInt8] {
     }
 }
 
-@MainActor @Test func cardGuideMasksOutsideInBothSchemesAndPreservesThePhoto() throws {
-    for scheme in [ColorScheme.light, .dark] {
-        // The SDK now defaults to light; opt into following the system so dark stays covered.
-        let stage = CameraPhotoStage(card: true) { Color(red: 0.2, green: 0.4, blue: 0.8) }
-            .environment(\.theme, Theme(appearance: Appearance(colorScheme: .system), scheme: scheme))
-            .environment(\.colorScheme, scheme)
-        let image = try attachedCameraSnapshot(stage, size: CGSize(width: 390, height: 844))
-        let inside = try stagePixel(image, x: 195, y: 422)
-        let outside = try stagePixel(image, x: 10, y: 100)
-        #expect(inside[0] < 60 && inside[1] > 90 && inside[2] > 195)
-        let expectedMask: [UInt8] = scheme == .light ? [255, 255, 255] : [18, 19, 16]
-        #expect(Array(outside.prefix(3)) == expectedMask)
+@MainActor @Test func inlineCardPreservesTheFeedOutsideItsGuideAndReusesTheSameCorners() throws {
+    let size = CGSize(width: 320, height: 240)
+    let guide = cardGuideSize(stage: size, sourceAspect: 4.0 / 3.0)
+    let guideX = Int((size.width - guide.width) / 2) + 16
+    let guideY = Int((size.height - guide.height) / 2)
+    for hasFeed in [false, true] {
+        let stage = CardCaptureFrame(heightLimit: 240) {
+            if hasFeed { Color(red: 0.2, green: 0.4, blue: 0.8) }
+        }
+        let image = try attachedCameraSnapshot(stage, size: size)
+        let outside = try stagePixel(image, x: 10, y: 28)
+        let corner = try (guideY-2...guideY+2).map { try stagePixel(image, x: guideX, y: $0) }
+        if hasFeed { #expect(outside[0] < 60 && outside[1] > 90 && outside[2] > 195) }
+        else { #expect(outside.prefix(3).allSatisfy { $0 < 40 }) }
+        #expect(corner.contains { $0[0] > 175 && $0[1] > 175 }, "Expected a bright bracket near y=\(guideY), got \(corner)")
     }
+}
+@Test func aTypicalPortraitSourceFitsTheWidthBeforeTallerSourcesNarrow() {
+    let viewport = CGRect(x: 0, y: 47, width: 390, height: 763)
+    let availableWidth = viewport.width - 48
+    let height = cardCaptureFrameHeight(safeHeight: viewport.height, copyHeight: 125, allowsUpload: false)
+    #expect(height * 0.75 >= availableWidth)
+    #expect(height * 9 / 16 < availableWidth)
+    #expect(cardCaptureFrameHeight(safeHeight: viewport.height, copyHeight: 125, allowsUpload: true) < height)
+    #expect(cardCaptureFrameHeight(safeHeight: 180, copyHeight: 250, allowsUpload: false) == 192)
 }
 #endif

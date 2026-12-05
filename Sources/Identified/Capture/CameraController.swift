@@ -81,8 +81,10 @@ final class CameraController: NSObject, FrameSource, @unchecked Sendable {
             lock.withLock { photoContinuation = continuation }
             sessionQueue.async {
                 let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
-                settings.isHighResolutionPhotoEnabled = self.highResolutionPhoto
-                if self.highResolutionPhoto { settings.photoQualityPrioritization = .quality }
+                if self.highResolutionPhoto {
+                    settings.maxPhotoDimensions = self.photoOutput.maxPhotoDimensions
+                    settings.photoQualityPrioritization = .quality
+                }
                 self.photoOutput.capturePhoto(with: settings, delegate: self)
             }
         }
@@ -117,7 +119,12 @@ final class CameraController: NSObject, FrameSource, @unchecked Sendable {
 
         if position == .front || prefersFullFrameCard { preferNativeSelfieFormat(device) }
         if position == .back && highResolutionPhoto {
-            photoOutput.isHighResolutionCaptureEnabled = true
+            // The largest still the active format allows, read after the format is set.
+            if let largest = device.activeFormat.supportedMaxPhotoDimensions.max(by: {
+                Int($0.width) * Int($0.height) < Int($1.width) * Int($1.height)
+            }) {
+                photoOutput.maxPhotoDimensions = largest
+            }
             photoOutput.maxPhotoQualityPrioritization = .quality
         }
 

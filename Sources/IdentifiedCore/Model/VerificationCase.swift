@@ -13,6 +13,16 @@ package struct VerificationCase: Decodable, Equatable, Sendable {
     package var identityOutcome: String?
     package var backgroundOutcome: String?
     package var submittedAt: String?
+    package var updatedAt: String?
+
+    package func reviewDocument(for item: ChecklistItem) -> VerificationDocument? {
+        guard item.complete else { return nil }
+        let current = documents.filter { $0.docType == item.key && $0.superseded != true && $0.status != "rejected" }
+        if item.key == DocType.selfie, let center = current.first(where: { $0.captureRole == SelfieRole.center }) {
+            return center
+        }
+        return current.first { $0.captureRole?.isEmpty != false }
+    }
 }
 
 /// `model.IdentityDocument`. `superseded` is computed by the server on read.
@@ -23,6 +33,7 @@ package struct VerificationDocument: Decodable, Equatable, Sendable {
     package var fileUrl: String?
     package var status: String?
     package var superseded: Bool?
+    package var mediaPurgedAt: String?
 }
 
 /// `model.VerificationCheck`. `resultJson` is a JSON document in a string.

@@ -30,22 +30,50 @@ final class HostedUiScreenshotTests: XCTestCase {
         app.launch()
         defer { app.terminate() }
         if scene == "entry" || scene == "consent" {
-            let begin = button("Begin verification", in: app)
+            let begin = button("Get started", in: app)
             if scene == "consent" { begin.tap() }
         } else if scene != "status" {
-            button("Continue verification", in: app).tap()
+            button("Continue", in: app).tap()
             let next = button(scene == "checklist" ? "Photograph front of ID" : "Continue", in: app)
             if scene != "checklist" { next.tap() }
         }
         let titles = [
-            "entry": "Verify your identity", "consent": "Consent & privacy",
+            "entry": "Verify your identity", "consent": "Before you continue",
             "checklist": "Verify your identity", "name": "Your name", "id": "Your ID details",
-            "documents": "Front of ID", "selfie": "Let’s make sure it’s you",
-            "address": "Proof of address", "review": "Review & submit", "status": "Manual review required"
+            "documents": "Capture the front of the ID", "selfie": "Let’s make sure it’s you",
+            "address": "Proof of address", "review": "Check your information", "status": "You’ve completed the form"
         ]
-        XCTAssertTrue(app.staticTexts[titles[scene]!].firstMatch.waitForExistence(timeout: 20),
+        let heading = scene == "entry"
+            ? app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", titles[scene]!)).firstMatch
+            : app.staticTexts[titles[scene]!].firstMatch
+        XCTAssertTrue(heading.waitForExistence(timeout: 20),
                       "Scene \(scene) not rendered\n\(app.debugDescription)")
-        if scene == "review" { _ = button("Submit for review", in: app) }
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "STEP [0-9]+ OF [0-9]+")).firstMatch.exists)
+        if scene == "consent" {
+            XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "We collect")).firstMatch.exists)
+            XCTAssertFalse(app.staticTexts["Human review"].exists)
+            XCTAssertTrue(app.buttons["Read the full privacy details"].exists)
+            XCTAssertFalse(app.buttons["Accept and continue"].isEnabled)
+        }
+        if scene == "review" {
+            XCTAssertTrue(app.staticTexts["Make sure everything is right before you submit."].exists)
+            XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "2 Jan 1990")).firstMatch.exists)
+            XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Ghana Card")).firstMatch.exists)
+            XCTAssertTrue(app.staticTexts["Step 5 of 5"].exists)
+            XCTAssertFalse(app.staticTexts["STEP 5 OF 5"].exists)
+            _ = button("Submit", in: app)
+        }
+        if scene == "documents" {
+            XCTAssertTrue(app.staticTexts["Make sure the ID is clear, easy to read, in colour, and fits completely within the frame."].exists)
+            let tips = button("Tips for a good photo", in: app)
+            XCTAssertEqual(tips.value as? String, "Collapsed")
+            tips.tap()
+            XCTAssertEqual(tips.value as? String, "Expanded")
+            XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Rest it on a dark, plain surface")).firstMatch.exists)
+            tips.tap()
+            XCTAssertTrue(app.staticTexts["Step 3 of 5"].exists)
+            XCTAssertFalse(app.staticTexts["STEP 3 OF 5"].exists)
+        }
         if scene == "status" { _ = button("Done", in: app) }
         if datePicker {
             let trigger = app.buttons["Date of birth"].firstMatch
@@ -102,8 +130,9 @@ final class HostedUiScreenshotTests: XCTestCase {
     }
 
     private func attachScanningIfVisible(in app: XCUIApplication, name: String) {
-        let scanning = app.staticTexts.matching(NSPredicate(
-            format: "label IN %@", ["Scanning your selfie", "Matching your face to your ID", "Scanning your documents", "Running your checks"]
+        let titles = ["Scanning your selfie", "Matching your face to your ID", "Submitting your information", "Checking your details", "Almost done"]
+        let scanning = app.staticTexts.matching(NSCompoundPredicate(orPredicateWithSubpredicates:
+            titles.map { NSPredicate(format: "label CONTAINS %@", $0) }
         )).firstMatch
         if scanning.exists && scanning.isHittable { attachFlowImage(name) }
     }
@@ -126,16 +155,41 @@ final class HostedUiScreenshotTests: XCTestCase {
         }
         XCTAssertFalse(app.buttons["Take ID photo"].isHittable)
         let usePhoto = button(action, in: app)
+        let title = side == "Front of ID" ? "Capture the front of the ID" : "Now capture the back of the ID"
+        XCTAssertTrue(app.staticTexts[title].exists)
         attachFlowImage(side == "Front of ID" ? "card-front-preview" : "card-back-preview")
         usePhoto.tap()
         if retryUpload {
             XCTAssertTrue(app.staticTexts["Synthetic upload response lost"].waitForExistence(timeout: 20))
-            button("Try again", in: app).tap()
+            button("Retry upload", in: app).tap()
         }
     }
 
     /// Exercises UI navigation, metadata, generated capture, HTTP uploads, submit and host callback.
     /// This validates the SDK/fixture contract, not a real identity or biometric provider.
+    func test_manualReviewReasonIsInsideTimeline() {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-IdentifiedExampleBaseURL", "http://127.0.0.1:8341",
+            "-IdentifiedExampleToken", "ui-status-mismatch", "-IdentifiedExampleAutostart", "YES",
+            "-IdentifiedExampleAppearance", "light", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"
+        ]
+        app.launch()
+        defer { app.terminate() }
+        let row = app.descendants(matching: .any)["identified.status.review"].firstMatch
+        XCTAssertTrue(app.staticTexts["You’ve completed the form"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["A person at Test business is taking a look. Most reviews finish within a few hours. No action is required unless we contact you."].exists)
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.staticTexts["ID checked with NIA"].exists)
+        XCTAssertTrue(row.staticTexts["Review by Test business"].exists)
+        XCTAssertTrue(row.staticTexts["In progress"].exists)
+        XCTAssertTrue(row.staticTexts["Document type mismatch"].exists)
+        XCTAssertTrue(row.staticTexts["Selected: Ghana Card"].exists)
+        XCTAssertTrue(row.staticTexts["Detected: Driver's License"].exists)
+        XCTAssertFalse(app.staticTexts["REVIEW CHECK"].exists)
+        attachFlowImage("status-review-reason")
+    }
+
     func test_fullStandardFlow() async throws {
         try await runGeneratedStandardFlow(retry: false)
     }
@@ -150,7 +204,7 @@ final class HostedUiScreenshotTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Accueil Canada de Test business"].firstMatch.waitForExistence(timeout: 20))
         XCTAssertTrue(app.staticTexts["Welcome details from Test business"].exists)
         button("Commencer la vérification", in: app).tap()
-        XCTAssertTrue(app.staticTexts["Consentement et confidentialité"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["Avant de continuer"].firstMatch.waitForExistence(timeout: 20))
         scrollToButton("Je donne mon accord", in: app).tap()
         button("Accepter et continuer", in: app).tap()
         XCTAssertTrue(app.staticTexts["Liste de Test business"].firstMatch.waitForExistence(timeout: 20))
@@ -174,15 +228,15 @@ final class HostedUiScreenshotTests: XCTestCase {
         scrollToButton("Je donne mon accord", in: app).tap()
         button("Retour", in: app).tap()
         scrollToButton("English", in: app).tap()
-        button("Begin verification", in: app).tap()
-        XCTAssertTrue(app.staticTexts["Consent & privacy"].firstMatch.waitForExistence(timeout: 20))
-        let submit = app.buttons["Agree & continue"].firstMatch
+        button("Get started", in: app).tap()
+        XCTAssertTrue(app.staticTexts["Before you continue"].firstMatch.waitForExistence(timeout: 20))
+        let submit = app.buttons["Accept and continue"].firstMatch
         XCTAssertTrue(submit.waitForExistence(timeout: 20))
         XCTAssertFalse(submit.isEnabled)
         let before = try await fixtureRecord(for: token)
         XCTAssertNil(before.consentVersion)
         scrollToButton("I agree", in: app).tap()
-        button("Agree & continue", in: app).tap()
+        button("Accept and continue", in: app).tap()
         _ = button("Continue", in: app) // case created and checklist loaded
         let after = try await fixtureRecord(for: token)
         XCTAssertEqual(after.consentVersion, "2026-11-23-native-phone")
@@ -195,8 +249,8 @@ final class HostedUiScreenshotTests: XCTestCase {
         let portuguese = Locale(identifier: "pt-BR").localizedString(forIdentifier: "pt-BR") ?? "pt-BR"
         button(portuguese, in: app).tap()
         XCTAssertTrue(app.staticTexts["Boas-vindas de Test business"].firstMatch.waitForExistence(timeout: 20))
-        button("Begin verification", in: app).tap()
-        XCTAssertTrue(app.staticTexts["Consent & privacy"].firstMatch.waitForExistence(timeout: 20))
+        button("Get started", in: app).tap()
+        XCTAssertTrue(app.staticTexts["Before you continue"].firstMatch.waitForExistence(timeout: 20))
     }
 
     func test_directIdIntakeResumesAtTheChecklistAfterReopening() async throws {
@@ -209,16 +263,16 @@ final class HostedUiScreenshotTests: XCTestCase {
         ]
         app.launch()
         defer { app.terminate() }
-        button("Begin verification", in: app).tap()
+        button("Get started", in: app).tap()
         scrollToButton("I agree", in: app).tap()
-        button("Agree & continue", in: app).tap()
+        button("Accept and continue", in: app).tap()
         XCTAssertTrue(app.staticTexts["Your ID details"].firstMatch.waitForExistence(timeout: 20))
         XCTAssertFalse(app.buttons["Back"].exists)
-        button("Close", in: app).tap()
+        // No close button, as on the web; relaunching resumes the saved session.
         app.terminate()
 
         app.launch()
-        button("Continue verification", in: app).tap()
+        button("Continue", in: app).tap()
         XCTAssertTrue(app.staticTexts["Just a few quick steps — it takes about a minute."].firstMatch.waitForExistence(timeout: 20))
         button("Continue", in: app).tap()
         XCTAssertTrue(app.staticTexts["Your ID details"].firstMatch.waitForExistence(timeout: 20))
@@ -237,17 +291,17 @@ final class HostedUiScreenshotTests: XCTestCase {
         ]
         app.launch()
         defer { app.terminate() }
-        button("Begin verification", in: app).tap()
+        button("Get started", in: app).tap()
         scrollToButton("I agree", in: app).tap()
-        button("Agree & continue", in: app).tap()
-        button("Take ID photo", in: app).tap()
+        button("Accept and continue", in: app).tap()
+        button("Next", in: app).tap()
         XCTAssertTrue(app.staticTexts["Select your passport issuer."].firstMatch.waitForExistence(timeout: 20))
         let before = try await fixtureRecord(for: token)
         XCTAssertNil(before.metadata.passportIssuer)
         button("Passport issuer", in: app).tap()
         XCTAssertTrue(app.buttons["Another issuer or I’m not sure"].exists)
         button("United Kingdom", in: app).tap()
-        button("Take ID photo", in: app).tap()
+        button("Next", in: app).tap()
         let cameraOrReview = app.buttons.matching(NSPredicate(
             format: "label IN %@", ["Capture Government ID", "Continue"]
         )).firstMatch
@@ -257,7 +311,7 @@ final class HostedUiScreenshotTests: XCTestCase {
         app.terminate()
 
         app.launch()
-        button("Continue verification", in: app).tap()
+        button("Continue", in: app).tap()
         scrollToButton("Update ID details", in: app).tap()
         XCTAssertEqual(button("Passport issuer", in: app).value as? String, "United Kingdom")
         button("Government ID type", in: app).tap()
@@ -298,39 +352,60 @@ final class HostedUiScreenshotTests: XCTestCase {
         if !retry {
             XCTAssertTrue(app.staticTexts["Welcome from Test business"].firstMatch.waitForExistence(timeout: 20))
         }
-        button("Begin verification", in: app).tap()
+        button("Get started", in: app).tap()
+        attachFlowImage("consent")
         scrollToButton("I agree", in: app).tap()
-        button("Agree & continue", in: app).tap()
+        button("Accept and continue", in: app).tap()
         if retry { button("Continue", in: app).tap() } // the default flow uses the checklist
         XCTAssertTrue(app.staticTexts["Your name"].firstMatch.waitForExistence(timeout: 20))
         enterName("Ama", label: "First name", in: app)
         enterName("Mensah", label: "Last name", in: app)
         button("Continue", in: app).tap()
         XCTAssertTrue(app.staticTexts["Your ID details"].firstMatch.waitForExistence(timeout: 20))
-        button("Take ID photo", in: app).tap() // valid synthetic DOB and Ghana PIN are prefilled
+        button("Next", in: app).tap() // valid synthetic DOB and Ghana PIN are prefilled
         captureGeneratedCard("Front of ID", in: app, retryUpload: retry)
         captureGeneratedCard("Back of ID", in: app)
         XCTAssertTrue(app.staticTexts["Let’s make sure it’s you"].firstMatch.waitForExistence(timeout: 20))
+        let replay = button("Replay guide", in: app)
+        replay.tap()
+        attachFlowImage("selfie-pose-guide")
         button("Get started", in: app).tap()
-        // Generated frames contain no face: the production detector reaches its timed fallback.
+        // Fixture frames run with an unavailable face detector, as when the web face model fails.
         // Waiting for its button observes the actual fallback, rather than assuming a fixed delay.
-        button("Start liveness check", in: app).tap()
+        let startLiveness = button("Start liveness check", in: app)
+        attachFlowImage("selfie-live")
+        startLiveness.tap()
         let useSelfie = button("Continue", in: app) // wait includes the six-second capture
+        let retakeSelfie = button("Try again", in: app)
+        XCTAssertEqual(useSelfie.frame.width, retakeSelfie.frame.width, accuracy: 1)
+        XCTAssertLessThan(useSelfie.frame.midY, retakeSelfie.frame.midY)
+        let capturedTitle = app.staticTexts["You're submitting"].firstMatch
+        XCTAssertTrue(capturedTitle.exists)
+        XCTAssertEqual(capturedTitle.frame.midX, useSelfie.frame.midX, accuracy: 2)
         attachFlowImage("selfie-preview")
         useSelfie.tap()
         if retry {
             XCTAssertTrue(app.staticTexts["Synthetic upload response lost"].waitForExistence(timeout: 20))
-            button("Try again", in: app).tap()
+            button("Retry upload", in: app).tap()
             XCTAssertTrue(app.staticTexts["Synthetic biometric service unavailable"].waitForExistence(timeout: 20))
-            button("Try again", in: app).tap()
+            button("Retry upload", in: app).tap()
         }
         attachScanningIfVisible(in: app, name: "selfie-scanning")
-        XCTAssertTrue(app.staticTexts["Review & submit"].firstMatch.waitForExistence(timeout: 20))
-        let submit = button("Submit for review", in: app)
+        XCTAssertTrue(app.staticTexts["Check your information"].firstMatch.waitForExistence(timeout: 20))
+        _ = button("Edit name", in: app)
+        button("Edit ID details", in: app).tap()
+        XCTAssertTrue(app.staticTexts["Your ID details"].firstMatch.waitForExistence(timeout: 20))
+        button("Continue", in: app).tap() // The edit saves back to Review.
+        XCTAssertTrue(app.staticTexts["Check your information"].firstMatch.waitForExistence(timeout: 20))
+        for key in ["license_front", "license_back", "selfie"] {
+            XCTAssertTrue(app.images["identified.review.thumbnail.\(key)"].waitForExistence(timeout: 20), app.debugDescription)
+        }
+        let submit = button("Submit", in: app)
         attachFlowImage("review-accepted-captures")
         submit.tap()
         attachScanningIfVisible(in: app, name: "submit-scanning")
-        XCTAssertTrue(app.staticTexts["Manual review required"].firstMatch.waitForExistence(timeout: 30))
+        let statusTitle = retry ? "You’ve completed the form" : "Manual review required"
+        XCTAssertTrue(app.staticTexts[statusTitle].firstMatch.waitForExistence(timeout: 30))
         if !retry { XCTAssertTrue(app.staticTexts["Submitted to Test business"].exists) }
         attachFlowImage("status")
         button("Done", in: app).tap()
@@ -368,7 +443,7 @@ final class HostedUiScreenshotTests: XCTestCase {
         ]
         app.launch()
         defer { app.terminate() }
-        button("Continue verification", in: app).tap()
+        button("Continue", in: app).tap()
         button("Continue", in: app).tap()
         XCTAssertTrue(app.staticTexts["Verify your phone number"].firstMatch.waitForExistence(timeout: 20))
         let send = app.buttons["Send code"].firstMatch
@@ -378,8 +453,8 @@ final class HostedUiScreenshotTests: XCTestCase {
         button("Send code", in: app).tap()
         enterName("123456", label: "Six-digit code", in: app)
         button("Verify phone", in: app).tap()
-        XCTAssertTrue(app.staticTexts["Review & submit"].firstMatch.waitForExistence(timeout: 20))
-        _ = button("Submit for review", in: app)
+        XCTAssertTrue(app.staticTexts["Check your information"].firstMatch.waitForExistence(timeout: 20))
+        _ = button("Submit", in: app)
     }
 
     func test_optionalInstallationRecognitionCanBeWithdrawn() {
@@ -406,21 +481,19 @@ final class HostedUiScreenshotTests: XCTestCase {
         ]
         app.launch()
         defer { app.terminate() }
-        button("Begin verification", in: app).tap()
-        let choice = app.switches[identifier]
+        button("Get started", in: app).tap()
+        let choice = app.buttons[identifier]
         let scroll = app.scrollViews.firstMatch
         for _ in 0..<16 {
             if choice.exists && choice.isHittable && scroll.frame.insetBy(dx: 0, dy: 12).contains(choice.frame) { break }
             scroll.swipeUp()
         }
         XCTAssertTrue(choice.exists && choice.isHittable)
-        XCTAssertEqual(choice.value as? String, "0")
-        for offset in [0.92, 0.98, 0.80, 0.50] where choice.value as? String == "0" {
-            choice.coordinate(withNormalizedOffset: CGVector(dx: offset, dy: 0.5)).tap()
-        }
-        XCTAssertEqual(choice.value as? String, "1", "The switch must record the optional choice before consent")
+        XCTAssertFalse(choice.isSelected)
+        choice.tap()
+        XCTAssertTrue(choice.isSelected, "The checkbox must record the optional choice before consent")
         scrollToButton("I agree", in: app).tap()
-        button("Agree & continue", in: app).tap()
+        button("Accept and continue", in: app).tap()
         scrollToButton(withdraw, in: app).tap()
         XCTAssertTrue(app.staticTexts[confirmation].waitForExistence(timeout: 20),
                       app.debugDescription)
@@ -469,6 +542,26 @@ final class HostedUiScreenshotTests: XCTestCase {
         }
     }
 
+    func test_frontLiveCameraKeepsTipsAboveTheShutter() {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-IdentifiedExampleBaseURL", "http://127.0.0.1:8341",
+            "-IdentifiedExampleToken", "ui-documents", "-IdentifiedExampleAutostart", "YES",
+            "-IdentifiedFixtureCamera", "YES", "-IdentifiedExampleAppearance", "light",
+            "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        ]
+        app.launch()
+        defer { app.terminate() }
+        button("Continue", in: app).tap()
+        button("Photograph front of ID", in: app).tap()
+        let shutter = button("Capture Front of ID", in: app)
+        let tips = button("Tips for a good photo", in: app)
+        XCTAssertLessThan(tips.frame.midY, shutter.frame.minY)
+        XCTAssertFalse(app.staticTexts["Fit the card inside the corners"].exists)
+        XCTAssertTrue(app.staticTexts["Capture the front of the ID"].exists)
+        attachFlowImage("live-id-front-camera")
+    }
+
     func test_checklistPhotographsNextIDSideInOneTap() {
         let app = XCUIApplication()
         app.launchArguments = [
@@ -478,14 +571,36 @@ final class HostedUiScreenshotTests: XCTestCase {
         ]
         app.launch()
         defer { app.terminate() }
-        button("Continue verification", in: app).tap()
+        button("Continue", in: app).tap()
         button("Photograph back of ID", in: app).tap()
         // The generated card can reach review before XCTest sees the shutter.
         let viewfinderOrReview = app.buttons.matching(NSPredicate(
             format: "label IN %@", ["Capture Back of ID", "Continue"]
         )).firstMatch
         XCTAssertTrue(viewfinderOrReview.waitForExistence(timeout: 20))
+        let shutter = app.buttons["Capture Back of ID"].firstMatch
+        if shutter.exists {
+            XCTAssertFalse(app.staticTexts["Fit the card inside the corners"].exists)
+            XCTAssertTrue(app.staticTexts["Make sure the ID is clear, easy to read, in colour, and fits completely within the frame."].exists)
+            attachFlowImage("live-id-camera")
+        }
         XCTAssertFalse(app.buttons["Take ID photo"].isHittable)
+        button("Back", in: app).tap()
+        button("Open camera", in: app).tap()
+        let previewTitle = app.buttons["Continue"].firstMatch
+        if !previewTitle.waitForExistence(timeout: 4) {
+            let reopenedShutter = app.buttons["Capture Back of ID"].firstMatch
+            let captureOrPreview = app.buttons.matching(NSPredicate(
+                format: "(label == %@ OR label == %@) AND enabled == true", "Capture Back of ID", "Continue"
+            )).firstMatch
+            XCTAssertTrue(captureOrPreview.waitForExistence(timeout: 15), app.debugDescription)
+            if !previewTitle.exists, reopenedShutter.exists && reopenedShutter.isHittable && reopenedShutter.isEnabled {
+                reopenedShutter.tap()
+            }
+        }
+        XCTAssertTrue(previewTitle.waitForExistence(timeout: 20), app.debugDescription)
+        _ = button("Continue", in: app)
+        attachFlowImage("card-reopened-preview")
     }
 
     func test_publishedIdPhotoUploadOpensSystemFilePicker() {
@@ -497,7 +612,7 @@ final class HostedUiScreenshotTests: XCTestCase {
         ]
         app.launch()
         defer { app.terminate() }
-        button("Continue verification", in: app).tap()
+        button("Continue", in: app).tap()
         button("Continue", in: app).tap()
         scrollToButton("Upload an ID photo", in: app).tap()
         let pickerChrome = app.buttons.matching(NSPredicate(format: "label IN %@", ["Browse", "Cancel"])).firstMatch

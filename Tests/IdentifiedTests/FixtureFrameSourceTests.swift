@@ -30,6 +30,6 @@ private let grey = CIImage(color: CIColor(red: 0.5, green: 0.5, blue: 0.5)).crop
     #expect(still.size.width == 64 && still.size.height == 48)
 }
 
-@Test func findsNoFaceInABlankFrame() {
-    #expect(FaceLandmarkDetector().detect(in: CameraFrame(image: grey)) == nil)
+@Test func findsNoFaceInABlankFrame() throws {
+    #expect(try FaceLandmarkDetector().detect(in: CameraFrame(image: grey)) == nil)
 }

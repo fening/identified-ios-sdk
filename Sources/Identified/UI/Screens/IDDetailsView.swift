@@ -29,13 +29,26 @@ struct IDDetailsView: View {
         let country = IDCountries.country(countryCode)
         let isNationalID = idType == IDDetailsInput.nationalID
         let isGhanaCard = isNationalID && country.code == IDCountries.defaultCode
-        FlowScaffold(title: showsDetails ? copy.string("id.title") : copy.string("id.choose.title"),
-                     subtitle: showsDetails ? copy.string("id.subtitle") : copy.string("id.choose.subtitle"),
-                     step: .idDetails, showsFooter: showsDetails,
+        let title = isNationalID ? copy.format("id.details.title", country.nationalIDLabel(language: copy.language)) : copy.string("id.title")
+        let subtitle = isNationalID ? country.nationalID.registry.map { copy.format("id.details.registry", $0) } : nil
+        FlowScaffold(title: showsDetails ? title : copy.string("id.choose.title"),
+                     subtitle: showsDetails ? subtitle ?? copy.string("id.subtitle") : copy.string("id.choose.subtitle"),
+                     step: .idDetails, showsFooter: showsDetails || !options.isEmpty,
                      onBack: showsDetails && options.count > 1 ? { if !busy { showsDetails = false; error = nil } } : nil) {
             if showsDetails {
                 VStack(alignment: .leading, spacing: 16) {
                     if !issuers.isEmpty { issuerField(issuers) }
+                    // The web's order: the number, its hint, then the date of birth.
+                    FieldBox(label: isNationalID ? country.numberLabel(language: copy.language) : copy.string("id.number"), isFilled: !idNumber.isEmpty) {
+                        TextField("", text: $idNumber)
+                            .textInputAutocapitalization(isGhanaCard ? .characters : .never)
+                            .keyboardType(isNationalID && country.nationalID.pattern?.hasPrefix("^\\d") == true ? .numberPad : .default)
+                            .autocorrectionDisabled()
+                    }
+                    if isNationalID {
+                        BodyText(isGhanaCard ? copy.string("id.hint.ghana") : country.hint(language: copy.language),
+                                 secondary: true, size: 12.5).padding(.top, -8)
+                    }
                     FieldBox(label: copy.string("id.dob")) {
                         Button {
                             selectedDate = dob ?? defaultDate
@@ -47,38 +60,40 @@ struct IDDetailsView: View {
                         .accessibilityLabel(copy.string("id.dob"))
                         .accessibilityValue(dob.map { $0.formatted(date: .long, time: .omitted) } ?? "")
                     }
-                    FieldBox(label: isNationalID ? country.numberLabel(language: copy.language) : copy.string("id.number"), isFilled: !idNumber.isEmpty) {
-                        TextField("", text: $idNumber)
-                            .textInputAutocapitalization(isGhanaCard ? .characters : .never)
-                            .keyboardType(isNationalID && country.nationalID.pattern?.hasPrefix("^\\d") == true ? .numberPad : .default)
-                            .autocorrectionDisabled()
-                    }
-                    if isNationalID {
-                        BodyText(country.hint(language: copy.language), secondary: true, size: 13).padding(.top, -8)
-                    }
                     if let error { ErrorText(message: error) }
                 }
             } else {
                 VStack(alignment: .leading, spacing: 16) {
-                    if !options.isEmpty { countryField(country) }
-                    VStack(spacing: 2) {
+                    if !options.isEmpty {
+                        countryField(country)
+                        BodyText(copy.string("id.choose.hint"), secondary: true, size: 12.5).padding(.top, -8)
+                    }
+                    VStack(spacing: 1) {
                         ForEach(options, id: \.key) { option in
                             typeRow(option.key, country: country)
                         }
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: theme.radius * 2, style: .continuous))
+                    .background(theme.palette.background)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .accessibilityElement(children: .contain)
                     .accessibilityLabel(copy.string("id.type"))
                     if options.isEmpty { ErrorText(message: copy.string("id.unavailable")) }
                 }
             }
         } footer: {
-            PrimaryButton(
-                title: flow.canPhotographAfterIDDetails ? copy.string("brief.take_id_photo") : copy.string("flow.continue"),
-                busyTitle: copy.string("flow.saving"), busy: busy,
-                enabled: !options.isEmpty && !idNumber.trimmingCharacters(in: .whitespaces).isEmpty
-            ) {
-                Task { await save() }
+            if showsDetails {
+                PrimaryButton(
+                    title: copy.string("id.next"),
+                    busyTitle: copy.string("flow.saving"), busy: busy,
+                    enabled: !options.isEmpty && !idNumber.trimmingCharacters(in: .whitespaces).isEmpty
+                ) {
+                    Task { await save() }
+                }
+            } else {
+                PrimaryButton(title: copy.string("id.next"), enabled: idType != nil) {
+                    error = nil
+                    showsDetails = true
+                }
             }
         }
         .onAppear { prefill(options) }
@@ -109,29 +124,31 @@ struct IDDetailsView: View {
         }
     }
 
-    /// One ID type: a tonal row that moves on to the details when tapped.
+    /// One ID type: a radio row, as on the web. Next moves on to the details.
     private func typeRow(_ key: String, country: IDCountry) -> some View {
         let selected = idType == key
         let title = key == IDDetailsInput.nationalID ? country.nationalIDLabel(language: copy.language) : copy.idType(key)
-        let detail: String = key == IDDetailsInput.nationalID && country.nationalID.registry != nil
-            ? copy.format("id.recommended", country.nationalID.registry ?? "")
-            : copy.idTypeDetail(key)
+        let detail: String? = key == IDDetailsInput.nationalID
+            ? country.nationalID.registry.map { copy.format("id.recommended", $0) } : nil
         return Button {
             selectType(key)
-            showsDetails = true
         } label: {
             HStack(spacing: 14) {
+                Circle().strokeBorder(selected ? theme.palette.accent : theme.palette.textSecondary, lineWidth: 2)
+                    .overlay { if selected { Circle().fill(theme.palette.accent).frame(width: 10, height: 10) } }
+                    .frame(width: 20, height: 20)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: title).font(theme.body(16, weight: .medium)).foregroundStyle(theme.palette.textPrimary)
-                    Text(verbatim: detail).font(theme.body(13)).foregroundStyle(theme.palette.textSecondary)
+                    Text(verbatim: title).font(theme.body(15, weight: .medium)).foregroundStyle(theme.palette.textPrimary)
+                    if let detail {
+                        Text(verbatim: detail).font(theme.body(13)).foregroundStyle(theme.palette.textSecondary)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.right").font(.system(size: 15, weight: .regular))
-                    .foregroundStyle(theme.palette.textSecondary).accessibilityHidden(true)
             }
             .padding(.horizontal, 16).padding(.vertical, 12)
-            .frame(minHeight: 64)
-            .background(selected ? theme.accentSoft : theme.cardSurface)
+            .frame(minHeight: 56)
+            .background(theme.cardSurface)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -182,8 +199,18 @@ struct IDDetailsView: View {
         HStack(spacing: 12) {
             Text(value ?? " ").font(theme.body(18)).foregroundStyle(theme.palette.textPrimary)
             Spacer(minLength: 0)
-            Image(systemName: symbol).font(.system(size: 18, weight: .regular))
-                .foregroundStyle(theme.palette.textSecondary).accessibilityHidden(true)
+            Group {
+                if symbol == "chevron.down" {
+                    // The web's select chevron: "m7 10 5 5 5-5" in a 24 box, stroke 1.8, at 18pt.
+                    DownChevron()
+                        .stroke(theme.palette.textSecondary, style: StrokeStyle(lineWidth: 1.35, lineCap: .round, lineJoin: .round))
+                        .frame(width: 18, height: 18)
+                } else {
+                    Image(systemName: symbol).font(.system(size: 18, weight: .regular))
+                        .foregroundStyle(theme.palette.textSecondary)
+                }
+            }
+            .accessibilityHidden(true)
         }
         .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
         // Expand the hit surface to include the FieldBox's interior padding.
@@ -216,6 +243,10 @@ struct IDDetailsView: View {
         }
         .environment(\.theme, theme)
         .tint(theme.palette.accent)
+        // A bottom sheet the height of the calendar, as the web's is, rather than
+        // a full-height sheet that rises to the status bar.
+        .presentationDetents([.height(420)])
+        .presentationDragIndicator(.visible)
     }
 
     /// The web opens its picker 25 years back and allows 120.
@@ -314,6 +345,17 @@ private struct CountryPickerSheet: View {
             }
         }
         .tint(theme.palette.accent)
+    }
+}
+/// The hosted flow's select chevron, drawn from its SVG path.
+struct DownChevron: Shape {
+    func path(in rect: CGRect) -> Path {
+        let u = rect.width / 24
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX + 7 * u, y: rect.minY + 10 * u))
+        path.addLine(to: CGPoint(x: rect.minX + 12 * u, y: rect.minY + 15 * u))
+        path.addLine(to: CGPoint(x: rect.minX + 17 * u, y: rect.minY + 10 * u))
+        return path
     }
 }
 #endif
