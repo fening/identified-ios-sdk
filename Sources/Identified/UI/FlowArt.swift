@@ -15,12 +15,10 @@ struct IdentityHero: View {
             ForEach(Array([(52.0, 30.0), (61.0, 22.0), (70.0, 26.0)].enumerated()), id: \.offset) { _, row in
                 Capsule().fill(line).frame(width: row.1, height: 4).offset(x: 54, y: row.0)
             }
-            ZStack {
-                Circle().fill(theme.palette.accent)
-                ShieldCheck(drawsCheck: true).stroke(.white, style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
-                    .frame(width: 18, height: 18)
-            }
-            .frame(width: 30, height: 30).offset(x: 78, y: 70)
+            // `WelcomeArt`: a blue shield with a tick beside the card.
+            WelcomeShield().fill(theme.info).frame(width: 36, height: 42).offset(x: 78, y: 30)
+            WelcomeTick().stroke(.white, style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round))
+                .frame(width: 36, height: 42).offset(x: 78, y: 30)
             Circle().fill(Color(hex: 0xF2B705)).frame(width: 6, height: 6).offset(x: 19, y: 25)
             Circle().fill(theme.blob).frame(width: 6, height: 6).offset(x: 111, y: 83)
         }
@@ -29,23 +27,24 @@ struct IdentityHero: View {
     }
 }
 
-private struct ShieldCheck: Shape {
-    var drawsCheck = false
-
+/// `WelcomeArt`'s shield, in a 36x42 box from (78, 30).
+private struct WelcomeShield: Shape {
     func path(in rect: CGRect) -> Path {
         var p = Path()
-        if drawsCheck {
-            p.move(to: CGPoint(x: 9, y: 11.8))
-            p.addLine(to: CGPoint(x: 11.1, y: 13.9))
-            p.addLine(to: CGPoint(x: 15, y: 10))
-        } else {
-            p.move(to: CGPoint(x: 12, y: 2.5))
-            p.addLine(to: CGPoint(x: 4, y: 5.5)); p.addLine(to: CGPoint(x: 4, y: 10.9))
-            p.addCurve(to: CGPoint(x: 12, y: 21), control1: CGPoint(x: 4, y: 15.5), control2: CGPoint(x: 7.1, y: 19.8))
-            p.addCurve(to: CGPoint(x: 20, y: 10.9), control1: CGPoint(x: 16.9, y: 19.8), control2: CGPoint(x: 20, y: 15.5))
-            p.addLine(to: CGPoint(x: 20, y: 5.5)); p.closeSubpath()
-        }
-        return p.applying(CGAffineTransform(scaleX: rect.width / 24, y: rect.height / 24))
+        p.move(to: CGPoint(x: 18, y: 0))
+        p.addLine(to: CGPoint(x: 36, y: 7)); p.addLine(to: CGPoint(x: 36, y: 20))
+        p.addCurve(to: CGPoint(x: 18, y: 42), control1: CGPoint(x: 36, y: 31), control2: CGPoint(x: 28, y: 39))
+        p.addCurve(to: CGPoint(x: 0, y: 20), control1: CGPoint(x: 8, y: 39), control2: CGPoint(x: 0, y: 31))
+        p.addLine(to: CGPoint(x: 0, y: 7)); p.closeSubpath()
+        return p.applying(CGAffineTransform(scaleX: rect.width / 36, y: rect.height / 42))
+    }
+}
+
+private struct WelcomeTick: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: 10, y: 20)); p.addLine(to: CGPoint(x: 16, y: 26)); p.addLine(to: CGPoint(x: 27, y: 14))
+        return p.applying(CGAffineTransform(scaleX: rect.width / 36, y: rect.height / 42))
     }
 }
 
@@ -117,34 +116,6 @@ private struct ScanOutline: Shape {
         return p.applying(CGAffineTransform(scaleX: rect.width / 220, y: rect.height / 150))
     }
 }
-/// The selfie intro's face: an outline in a soft wash with a dashed guide,
-/// as on the web's "Let's make sure it's you".
-struct FaceOutlineArt: View {
-    @Environment(\.theme) private var theme
-
-    var body: some View {
-        GeometryReader { geometry in
-            let scale = min(geometry.size.width / 200, geometry.size.height / 170)
-            ZStack {
-                Circle().fill(theme.heroWash).frame(width: 152, height: 152).position(x: 100, y: 86)
-                Circle().stroke(theme.palette.accent.opacity(0.55), style: StrokeStyle(lineWidth: 2, dash: [3, 7]))
-                    .frame(width: 128, height: 128).position(x: 100, y: 86)
-                Ellipse().fill(theme.palette.background).frame(width: 64, height: 80).position(x: 100, y: 76)
-                Ellipse().stroke(theme.palette.textPrimary, lineWidth: 2.5).frame(width: 64, height: 80).position(x: 100, y: 76)
-                Path { p in
-                    p.move(to: CGPoint(x: 62, y: 152))
-                    p.addQuadCurve(to: CGPoint(x: 138, y: 152), control: CGPoint(x: 100, y: 108))
-                }
-                .stroke(theme.palette.textPrimary, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-            }
-            .frame(width: 200, height: 170)
-            .scaleEffect(scale)
-            .frame(width: geometry.size.width, height: geometry.size.height)
-        }
-        .accessibilityHidden(true)
-    }
-}
-
 /// The one loader in the flow: a soft olive shape that slowly morphs and
 /// turns, as `.blob` on the web. Nothing spins. Reduce Motion holds a circle.
 struct MorphingShape: View {

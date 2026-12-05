@@ -7,8 +7,19 @@ import IdentifiedTestSupport
 
 /// Returns whatever face the test set last.
 private final class ScriptedFaces: FaceDetecting, @unchecked Sendable {
+    struct Broken: Error {}
     var next: IdentifiedCore.FaceObservation?
-    func detect(in frame: CameraFrame) -> IdentifiedCore.FaceObservation? { next }
+    var broken = false
+    func detect(in frame: CameraFrame) throws -> IdentifiedCore.FaceObservation? {
+        if broken { throw Broken() }
+        return next
+    }
+}
+
+private func brokenDetector() -> ScriptedFaces {
+    let faces = ScriptedFaces()
+    faces.broken = true
+    return faces
 }
 
 /// A face centred on the raised guide in a 720x1280 frame, 0.6 of the guide circle wide. A nose
@@ -97,8 +108,15 @@ private func engine(_ faces: ScriptedFaces) -> SelfieCaptureEngine {
     #expect(size.width == 720 && size.height == 1280)
 }
 
-@Test func noFaceForFiveSecondsSwitchesToTheTimedSequence() {
+@Test func noFaceKeepsAskingForAFaceInsteadOfOfferingTheTimedSequence() {
     let engine = engine(ScriptedFaces())
+    var mode = SelfieCaptureEngine.Mode.challenge
+    for tick in 0...120 { mode = engine.process(frame, at: Double(tick) / 10)?.mode ?? mode }
+    #expect(mode == .challenge)
+}
+
+@Test func aFailingDetectorForFiveSecondsSwitchesToTheTimedSequence() {
+    let engine = engine(brokenDetector())
     var mode = SelfieCaptureEngine.Mode.challenge
     for tick in 0...52 {
         mode = engine.process(frame, at: Double(tick) / 10)?.mode ?? mode
@@ -172,7 +190,7 @@ private func engine(_ faces: ScriptedFaces) -> SelfieCaptureEngine {
 }
 
 @Test func mismatchedStageTimedCaptureUsesActualPixelsWithoutLetterboxPadding() throws {
-    let engine = engine(ScriptedFaces())
+    let engine = engine(brokenDetector())
     // Opposite aspect ratios: the guide square clamps to the source's short side.
     engine.setViewSize(.init(width: 1280, height: 720))
     _ = engine.process(frame, at: 0)

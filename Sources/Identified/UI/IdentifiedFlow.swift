@@ -13,6 +13,7 @@ struct IdentifiedFlow: View {
             appearance: configuration.appearance,
             capture: .current
         )
+        .environment(\.returnButtonTitle, configuration.returnButtonTitle?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty)
     }
 }
 #endif

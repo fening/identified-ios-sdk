@@ -12,26 +12,22 @@
 "doc.proof_of_address" = "Proof of address";
 
 /* Flow chrome */
-"flow.close" = "Close";
 
 /* Entry (Entry.tsx) */
 "entry.checking" = "Checking your verification link…";
 "entry.unavailable.title" = "Couldn't verify your link";
 "entry.unavailable.body" = "We couldn't reach the verification service. Check your connection and try again.";
 "entry.unavailable.retry" = "Try again";
-"entry.title" = "Verify your identity";
+"entry.title" = "Verify your identity for %@";
 "entry.language" = "Language";
-"entry.body" = "%@ asked us to confirm it’s you. You’ll go straight back to them when you’re done.";
+"entry.body" = "This takes about %ld minutes. Have your ID ready and find a spot with good light.";
 "entry.brand_fallback" = "the business that sent you";
-"entry.small_print" = "%@ Your data is encrypted and used only for this check.";
-"entry.duration_long" = "Takes a few minutes.";
-"entry.duration_short" = "It only takes a minute.";
-"entry.begin" = "Begin verification";
-"entry.continue" = "Continue verification";
+"entry.begin" = "Get started";
+"entry.continue" = "Continue";
 
 /* Consent (Consent.tsx) */
-"consent.title" = "Consent & privacy";
-"consent.subtitle" = "To verify your identity, %@ uses Identified to collect and check the information below.";
+"consent.title" = "Before you continue";
+"consent.subtitle" = "Here is what happens to your information.";
 "consent.brand_fallback" = "this business";
 "consent.learn_more" = "Learn more";
 "consent.show_less" = "Show less";
@@ -88,11 +84,11 @@
 "consent.data.background" = "background screening";
 "consent.data.one" = "%@ data";
 "consent.data.many" = "%@ and %@ data";
-"consent.agree.prefix" = "I have read and agree to the ";
-"consent.agree.terms" = "Terms of use";
-"consent.agree.suffix" = ", and I consent to the collection and processing of my %@ for verification.";
+"consent.agree.prefix" = "I agree that Identified may process my %@ to verify my identity, as set out in the ";
+"consent.agree.terms" = "Terms of use and privacy notice";
+"consent.agree.suffix" = ".";
 "consent.agree.checkbox" = "I agree";
-"consent.button" = "Agree & continue";
+"consent.button" = "Accept and continue";
 "consent.button_busy" = "Starting…";
 "consent.error" = "Could not start verification";
 
@@ -201,7 +197,6 @@
 "brief.government_id.lead" = "A photo of your government ID.";
 "brief.take_id_photo" = "Take ID photo";
 "brief.start_selfie" = "Get started";
-"camera.use_and_take_back" = "Continue";
 
 /* Documents (Documents.tsx) */
 "documents.uploading" = "Running a quick check";
@@ -214,7 +209,6 @@
 "documents.error" = "Upload failed";
 
 /* Card camera hints (cardAutoCapture.ts) */
-"card.hint.fit_edges" = "Fit the card inside the corners";
 "card.hint.light" = "Move to better light";
 "card.hint.glare" = "Tilt the ID to remove glare";
 "card.hint.closer" = "Hold still and move closer";
@@ -223,7 +217,7 @@
 /* Selfie (Selfie.tsx, CaptureStage.tsx, TurnChallenge.tsx) */
 "selfie.title" = "Let’s make sure it’s you";
 "selfie.too_few" = "We could not capture enough distinct frames. Please repeat the head turn.";
-"selfie.review.text" = "This is the photo we'll match against your ID. Retake it if your face is blurred, turned away, or in shadow.";
+"selfie.review.text" = "This is the photo we'll match against your ID. Try again if your face is blurred, turned away, or in shadow.";
 "selfie.review.alt" = "The photo that will be matched against your ID";
 "selfie.processing.scanning" = "Scanning your selfie";
 "selfie.processing.matching" = "Matching your face to your ID";
@@ -231,7 +225,7 @@
 "selfie.error" = "Selfie capture failed";
 "selfie.hint.preparing" = "Preparing the liveness check…";
 "selfie.hint.done" = "Liveness confirmed";
-"selfie.hint.center" = "Keep your face inside the circle";
+"selfie.hint.center" = "Center your face in the circle";
 "selfie.hint.closer" = "Come closer";
 "selfie.hint.back" = "Move back a little";
 "selfie.hint.straight" = "Look straight ahead";
@@ -240,7 +234,7 @@
 "selfie.hint.keep_left" = "Good — keep turning left";
 "selfie.hint.keep_right" = "Good — keep turning right";
 "selfie.hint.turn_left" = "Look slightly left";
-"selfie.hint.centre" = "Back to centre";
+"selfie.hint.centre" = "Look straight ahead";
 "selfie.hint.turn_right" = "Look slightly right";
 "selfie.low_light" = "Low light — your screen is lighting your face. Turn brightness up or face a lamp or window.";
 "selfie.too_far" = "Too far — move closer";
@@ -311,8 +305,8 @@
 "poa.subtitle" = "Show the whole document, including your name and address.";
 
 /* Review (Review.tsx) */
-"review.title" = "Review & submit";
-"review.subtitle" = "Check everything's captured, then send it for review.";
+"review.title" = "Check your information";
+"review.subtitle" = "Make sure everything is right before you submit.";
 "review.loading" = "Loading your captured documents…";
 "review.load_error" = "Failed to load";
 "review.captured" = "Captured";
@@ -323,13 +317,12 @@
 "review.email.placeholder" = "you@example.com";
 "review.email.note" = "Only the outcome and case reference are emailed. Your ID images are never attached.";
 "review.email.invalid" = "Enter a valid email address for your verification result.";
-"review.submit" = "Submit for review";
+"review.submit" = "Submit";
 "review.error" = "Submit failed";
-"review.processing.scanning" = "Scanning your documents";
+"review.processing.submitting" = "Submitting your information";
 "review.processing.checking" = "Checking your details";
-"review.processing.running" = "Running your checks";
 "review.processing.almost" = "Almost done";
-"review.processing.detail" = "Kindly wait, this can take up to a minute.";
+"review.processing.detail" = "You’re almost done with this step.";
 
 /* Status (Status.tsx) */
 "status.loading" = "Loading your verification status…";
@@ -346,12 +339,15 @@
 "status.automated.body" = "We’re completing the final checks. This page will update automatically.";
 "status.manual.title" = "Manual review required";
 "status.manual.body" = "Automated checks found something that needs confirmation. No action is required unless we contact you.";
-"status.background_pending.title" = "Identity verified";
-"status.background_pending.body" = "Your identity is confirmed. We’re now completing the background checks, which can take longer. No action is required unless we contact you.";
+"status.background_pending.title" = "Your ID is verified. Background checks are running.";
+"status.background_pending.body" = "Most finish within a day. %@ gets the results as soon as they’re done.";
 "status.in_review.title" = "In review";
 "status.in_review.body" = "A reviewer is checking your verification evidence.";
 "status.submitted.title" = "Verification submitted";
 "status.submitted.body" = "We received your documents and started the verification checks.";
+"status.timeline.submitted" = "Submitted";
+"status.timeline.review" = "Review";
+"status.timeline.review_by" = "Review by %@";
 "status.changes.title" = "Changes requested";
 "status.changes.body" = "The reviewer needs updates before we can finish. Update your documents and resubmit.";
 "status.background.title" = "Background checks in progress";
@@ -373,12 +369,10 @@
 "status.screening.many" = "%ld screenings still in progress";
 "status.screening.none" = "Screening searches are active";
 "status.screening.note" = "Some searches need a trained reviewer and can take longer than automated identity checks. This page updates automatically.";
-"status.note" = "Reviewer note:";
-"status.reason.eyebrow" = "Review check";
 "status.reason.mismatch.title" = "Document type mismatch";
 "status.reason.mismatch.message" = "A reviewer will confirm the document type. You do not need to do anything unless we contact you.";
-"status.reason.selected" = "Selected";
-"status.reason.detected" = "Detected";
+"status.reason.selected" = "Selected: %@";
+"status.reason.detected" = "Detected: %@";
 "status.reason.name.title" = "Name needs confirmation";
 "status.reason.name.message" = "A reviewer will compare the name you entered with your ID. We will contact you if clarification is needed.";
 "status.reason.number.title" = "Identity number needs confirmation";
@@ -411,25 +405,20 @@
 "consent.phone.title" = "Phone ownership";
 "consent.phone.body" = "The business requires us to confirm that you can receive SMS at your number. We send a short-lived code and record whether you enter it correctly.";
 "consent.phone.more" = "The SMS contains the code and instructions. The phone number and verification record are kept with this case.";
-"contact.email.title" = "Verify your email";
-"contact.email.subtitle" = "Confirm you can receive messages at this address.";
-"contact.email.instructions" = "We send a six-digit code to your email address. The code expires in 10 minutes.";
+"contact.email.title" = "Confirm your email";
+"contact.email.subtitle" = "%@ asked us to confirm you can receive email here. We’ll send you a code.";
 "contact.email.field" = "Email address";
 "contact.email.verify" = "Verify email";
 "contact.email.verified" = "Email ownership verified for %@.";
-"contact.email.required" = "Verify your email address before submitting.";
-"contact.phone.title" = "Verify your phone number";
-"contact.phone.subtitle" = "Confirm you can receive SMS messages at this number.";
-"contact.phone.instructions" = "Enter your number with its country code, such as +233. The six-digit SMS code expires in 10 minutes.";
+"contact.phone.title" = "Confirm your phone number";
+"contact.phone.subtitle" = "Enter your number with its country code, such as +233. We’ll text you a code.";
 "contact.phone.field" = "Phone number";
 "contact.phone.verify" = "Verify phone";
 "contact.phone.verified" = "Phone ownership verified for %@.";
-"contact.phone.required" = "Verify your phone number before submitting.";
 "contact.code" = "Six-digit code";
 "contact.send" = "Send code";
 "contact.resend" = "Send another code";
 "contact.expired" = "Code expired. Request another code.";
-"contact.expiry" = "The code expires at %@.";
 "contact.resend_at" = "You can request another code after %@.";
 "contact.rate_limited" = "Too many codes requested. Please try again later.";
 "contact.invalid_code" = "Invalid or expired code. Try again or request a new code.";
@@ -471,10 +460,117 @@
 "capture.title.back" = "Now capture the back of the ID";
 "capture.upload_instead" = "Upload instead";
 "confirm.title" = "Confirm before continuing";
-"confirm.body" = "If everything looks good, let’s go to the next step.";
-"confirm.body_back" = "The code at the bottom should be sharp and readable.";
+"confirm.body" = "Check that the entire document is visible, the lettering is sharp, and there is no glare.";
 "camera.retake_photo" = "Retake photo";
 "documents.uploading_detail" = "This should only take a moment.";
-"selfie.lede" = "Hold your phone at eye level, then slowly turn your face left and right when asked.";
+"selfie.lede" = "Hold your phone at eye level, then slowly turn your head left and right when asked.";
 "selfie.tip.light" = "Face a light source";
 "selfie.tip.glasses" = "Remove glasses and hats";
+
+"capture.open" = "Open camera";
+"capture.auto_on" = "Auto capture on";
+"selfie.guide.center" = "Look straight ahead";
+"selfie.guide.left" = "Look slightly left";
+"selfie.guide.right" = "Look slightly right";
+"selfie.guide.replay" = "Replay guide";
+"selfie.guide.a11y" = "Selfie pose guide. Look straight ahead, turn slightly left, return to center, then turn slightly right.";
+"review.name" = "Name";
+"review.edit_name" = "Edit name";
+"review.edit_id" = "Edit ID details";
+
+"capture.retry_upload" = "Retry upload";
+"capture.clarity" = "Make sure the ID is clear, easy to read, in colour, and fits completely within the frame.";
+"capture.tips" = "Tips for a good photo";
+"capture.tips.barcode" = "Keep the whole barcode visible and sharp.";
+"review.id_number" = "ID number";
+"review.documents" = "Your documents";
+"review.documents.front" = "ID front";
+"review.documents.back" = "ID back";
+"review.documents.selfie" = "Selfie";
+"review.documents.address" = "Address";
+"status.manual.completed" = "You’ve completed the form";
+"status.manual.workspace" = "A person at %@ is taking a look. Most reviews finish within a few hours. No action is required unless we contact you.";
+"status.workspace_fallback" = "the business";
+"status.timeline.registry" = "ID checked with %@";
+"status.timeline.today" = "Today, %@";
+"capture.tips.expanded" = "Expanded";
+"capture.tips.collapsed" = "Collapsed";
+"status.timeline.date_time" = "%@, %@";
+"consent.cancel" = "Cancel";
+"consent.summary.details" = "Read the full privacy details";
+"consent.summary.collect" = "We collect";
+"consent.summary.photos" = "ID photos";
+"consent.summary.selfie" = "a selfie";
+"consent.summary.address" = "your address";
+"consent.summary.email" = "your email";
+"consent.summary.phone" = "your phone number";
+"consent.summary.and" = "%@ and %@";
+"consent.summary.checked" = "Checked against";
+"consent.summary.registry" = "%@ %@ records";
+"consent.summary.official" = "Official ID records";
+"consent.summary.searched" = "Also searched";
+"consent.summary.sources" = "Criminal records and watchlists";
+"consent.summary.shared" = "Shared with";
+"consent.summary.only" = "%@ only";
+"consent.summary.kept" = "Kept for";
+"consent.summary.years" = "Up to 5 years";
+"status.timeline.received" = "We received your documents and are checking them now. This page updates automatically.";
+"selfie.detail.left" = "Now turn your head slowly to the left.";
+"selfie.detail.right" = "Turn your head slowly to the right until the photo is taken.";
+"selfie.detail.center" = "Keep your face inside the circle.";
+"selfie.review.title" = "Review your selfie";
+"status.background_pending.body_email" = "Most finish within a day. We’ll email you when %@ has the results.";
+"status.verified.thanks" = "Thanks for submitting your information. %@ has been told, and you can close this window.";
+"status.verified.document" = "Identity document";
+"status.verified.selfie" = "Selfie match";
+"status.chip.verified" = "Verified";
+"status.fix.one" = "One photo needs retaking";
+"status.fix.from" = "From the reviewer:";
+"status.fix.details" = "Your details";
+"status.fix.retake_needed" = "Retake needed";
+"status.retake" = "Retake %@";
+"status.support" = "Questions? Email %@";
+"status.return" = "Return to %@";
+"status.screening.global_watchlist" = "Global watchlists";
+"status.screening.criminal_record" = "Criminal records";
+"status.screening.driving_licence" = "Driving licence";
+"status.screening.proof_of_address" = "Your address";
+"status.screening.other" = "Other search";
+"status.screening.state.clear" = "Clear";
+"status.screening.state.needs_you" = "Needs you";
+"status.screening.state.in_review" = "In review";
+"status.screening.state.running" = "Running";
+"entry.need.email" = "Your email address";
+"entry.need.email_detail" = "We send you a code to confirm it";
+"entry.need.phone" = "Your phone number";
+"entry.need.phone_detail" = "We text you a code to confirm it";
+"consent.sources.intro" = "%@ also asked for a background check. After your ID is verified, we search these sources:";
+"consent.sources.criminal" = "Criminal records";
+"consent.sources.criminal_detail" = "National police records in your country";
+"consent.sources.watchlist" = "Global watchlists";
+"consent.sources.watchlist_detail" = "Sanctions, PEP and wanted lists";
+"consent.sources.licence" = "Driving licence";
+"consent.sources.licence_detail" = "Your national licensing authority, if you hold a licence";
+"consent.sources.address" = "Your address";
+"consent.sources.address_detail" = "From the document you upload";
+"id.details.title" = "Your %@ details";
+"id.details.registry" = "We check these against the %@ record for your card.";
+"id.choose.hint" = "Choose where your ID was issued. The ID types below change with it.";
+"id.hint.ghana" = "Starts with GHA-, printed under your photo.";
+"id.next" = "Next";
+"review.email" = "Email";
+"review.phone" = "Phone";
+"review.contact.confirmed" = "Confirmed";
+"review.contact.checking" = "Checking…";
+"review.contact.confirm" = "Confirm";
+"contact.code_title" = "Enter the code we sent you";
+"contact.email.sent" = "We sent a 6-digit code to %@. It expires in 10 minutes.";
+"contact.phone.sent" = "We texted a 6-digit code to %@. It expires in 10 minutes.";
+"contact.email.confirmed" = "Email confirmed";
+"contact.phone.confirmed" = "Phone number confirmed";
+"contact.expires_note" = "The code expires after 10 minutes.";
+"contact.email.change" = "Change email";
+"contact.phone.change" = "Change number";
+"contact.brand_fallback" = "The business";
+"contact.email.required" = "Verify your email address before submitting.";
+"contact.phone.required" = "Verify your phone number before submitting.";

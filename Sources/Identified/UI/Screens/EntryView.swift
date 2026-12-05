@@ -12,37 +12,41 @@ struct EntryView: View {
     var body: some View {
         let session = flow.session
         let brand = session?.branding?.displayName.flatMap { $0.isEmpty ? nil : $0 } ?? copy.string("entry.brand_fallback")
-        let duration = session?.requiredDocuments.contains(DocType.proofOfAddress) == true
-            ? copy.string("entry.duration_long") : copy.string("entry.duration_short")
         let documents = session?.requiredDocuments ?? []
-        let brandName = session?.branding?.displayName.flatMap { $0.isEmpty ? nil : $0 }
+        let checks = session?.requiredChecks ?? []
+        let needsAddress = documents.contains(DocType.proofOfAddress)
         FlowScaffold {
             VStack(alignment: .leading, spacing: 16) {
                 IdentityHero()
-                Text(verbatim: flow.templateMessage(\.entryTitle) ?? copy.string("entry.title"))
-                    .font(theme.heading(25)).tracking(-0.1)
+                Text(verbatim: flow.templateMessage(\.entryTitle) ?? copy.format("entry.title", brand))
+                    .font(theme.heading(26)).tracking(-0.1)
                     .foregroundStyle(theme.palette.textPrimary)
                     .accessibilityAddTraits(.isHeader)
-                Text(verbatim: flow.templateMessage(\.entryBody) ?? copy.format("entry.body", brand))
-                    .font(theme.body(15)).foregroundStyle(theme.palette.textSecondary)
+                Text(verbatim: flow.templateMessage(\.entryBody) ?? copy.format("entry.body", needsAddress ? 4 : 2))
+                    .font(theme.body(14.5)).foregroundStyle(theme.palette.textSecondary)
                     .lineSpacing(3)
+                // As on the web, the language comes before the list.
+                if flow.availableLanguages.count > 1 { languagePicker }
                 // What the subject needs, as a tonal list.
-                VStack(spacing: 2) {
+                VStack(spacing: 1) {
                     if !FlowRules.documentSteps(documents, phase: .documents).isEmpty {
                         need(copy.string("entry.need.id"), copy.string("entry.need.id_detail"), systemImage: "person.text.rectangle")
                     }
-                    if documents.contains(DocType.selfie) {
+                    if documents.contains(DocType.selfie) || checks.contains(where: { $0.hasPrefix("biometric") }) {
                         need(copy.string("entry.need.selfie"), copy.string("entry.need.selfie_detail"), systemImage: "face.smiling")
                     }
-                    if documents.contains(DocType.proofOfAddress) {
+                    if needsAddress {
                         need(copy.string("entry.need.address"), copy.string("entry.need.address_detail"), systemImage: "house")
                     }
+                    if checks.contains(CheckType.contactEmail) {
+                        need(copy.string("entry.need.email"), copy.string("entry.need.email_detail"), systemImage: "envelope")
+                    }
+                    if checks.contains(CheckType.contactPhone) {
+                        need(copy.string("entry.need.phone"), copy.string("entry.need.phone_detail"), systemImage: "phone")
+                    }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: theme.radius * 2, style: .continuous))
-                Text(copy.format("entry.small_print", duration))
-                    .font(theme.body(13)).foregroundStyle(theme.palette.textSecondary)
-                    .lineSpacing(3)
-                languagePicker
+                .background(theme.palette.background)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -50,11 +54,9 @@ struct EntryView: View {
             PrimaryButton(title: session?.caseId == nil ? copy.string("entry.begin") : copy.string("entry.continue")) {
                 flow.begin()
             }
-            if let brandName {
-                Text(copy.format("entry.on_behalf", brandName))
-                    .font(theme.body(12)).foregroundStyle(theme.faint)
-                    .multilineTextAlignment(.center).frame(maxWidth: .infinity)
-            }
+            Text(copy.format("entry.on_behalf", brand))
+                .font(theme.body(12.5)).foregroundStyle(theme.faint)
+                .multilineTextAlignment(.center).frame(maxWidth: .infinity)
         }
     }
 

@@ -1,8 +1,11 @@
+import CoreGraphics
+import CoreImage
 import Foundation
 import IdentifiedCore
 
-/// The card camera's per-frame work: downscale the entire source,
-/// assess it, and decide when to capture. Called on the camera's queue; the
+/// The card camera's per-frame work: downscale what the landscape ID frame
+/// shows (the whole source, or a portrait camera's centred 4:3 band), assess
+/// it, and decide when to capture. Called on the camera's queue; the
 /// lock covers the gate and the view size, which the main thread sets.
 final class CardCaptureEngine: @unchecked Sendable {
     struct Output: Equatable, Sendable {
@@ -18,7 +21,6 @@ final class CardCaptureEngine: @unchecked Sendable {
     private var gate = AutoCaptureGate()
     private var lastAnalysis = -Double.infinity
     private var viewSize: PixelSize?
-    private var sourceSize: PixelSize?
 
     /// The preview's size on screen, in any unit: only its aspect matters.
     func setViewSize(_ size: PixelSize) {
@@ -38,21 +40,29 @@ final class CardCaptureEngine: @unchecked Sendable {
         lock.withLock {
             guard let viewSize, now - lastAnalysis >= CardDetector.analysisInterval,
                   CaptureGeometry.aspectFitStageRect(source: frame.size, stage: viewSize) != nil else { return nil }
-            sourceSize = frame.size
-            let visible = PixelRect(x: 0, y: 0, width: frame.size.width, height: frame.size.height)
+            guard let visible = CaptureGeometry.cardSourceRect(source: frame.size) else { return nil }
             lastAnalysis = now
             let size = CaptureGeometry.analysisSize(aspect: visible.width / visible.height)
             guard let pixels = renderer.analysisFrame(from: frame, visible: visible, width: size.width, height: size.height) else { return nil }
             let assessment = CardDetector.assess(pixels)
             let fire = gate.observe(assessment, frameWidth: pixels.width, frameHeight: pixels.height, at: now)
-            return Output(hint: assessment.hint, ready: assessment.ready, sourceAspect: frame.size.width / frame.size.height, fire: fire)
+            return Output(hint: assessment.hint, ready: assessment.ready, sourceAspect: CaptureGeometry.cardFrameAspect(frame.size.width / frame.size.height), fire: fire)
         }
     }
 
-    /// Exact visible ID guide, cut only after physical photo capture.
-    func crop(_ still: CameraFrame) -> Data? {
-        guard let source = lock.withLock({ sourceSize }),
-              let crop = CaptureGeometry.cardCaptureRect(source: source, still: still.size) else { return nil }
-        return renderer.jpeg(from: still, crop: crop, quality: 0.95)
+    /// Keep everything the landscape frame showed of the upright still. Limit
+    /// unusually large sensor outputs by scaling so they fit the upload limits.
+    func encodeStill(_ still: CameraFrame) -> Data? {
+        guard let band = CaptureGeometry.cardSourceRect(source: still.size) else { return nil }
+        let extent = still.image.extent
+        // The band is centred, so its bottom-left-origin rect is the same distance in.
+        let cropped = still.image
+            .cropped(to: CGRect(x: extent.minX + band.x, y: extent.minY + band.y, width: band.width, height: band.height))
+            .transformed(by: CGAffineTransform(translationX: -(extent.minX + band.x), y: -(extent.minY + band.y)))
+        let longestSide = max(band.width, band.height)
+        let scale = min(1, 4096 / longestSide)
+        let image = scale == 1 ? cropped
+            : cropped.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        return renderer.jpeg(from: image, quality: 0.95)
     }
 }

@@ -14,8 +14,6 @@ struct CameraStageColors {
     let positive: Color
     let doneGuide: Color
     let warning: Color
-    let cardBackground: Color
-    let cardForeground: Color
 
     init(palette: Appearance.Palette, defaults: Appearance.Palette) {
         let hostSuccess: Color? = palette.success != defaults.success ? palette.success
@@ -25,8 +23,6 @@ struct CameraStageColors {
         positive = hostSuccess ?? Color(hex: 0x237F74)
         doneGuide = hostSuccess ?? Color(hex: 0xE8F6F0)
         warning = palette.warning != defaults.warning ? palette.warning : Color(hex: 0xF59E0B)
-        cardBackground = defaults.background
-        cardForeground = defaults.textPrimary
     }
 
     init(theme: Theme, scheme: ColorScheme) {
@@ -52,8 +48,7 @@ enum CameraStageDimensions {
     }
 }
 
-/// The live preview. Selfies fit the complete frame beneath a separate mask;
-/// document cameras fill their guide. Front previews mirror; their frames do not.
+/// The live preview. Front previews mirror; their frames do not.
 struct CameraPreview: UIViewRepresentable {
     let source: FrameSource?
     var aspectFit = false
@@ -152,6 +147,7 @@ struct ShutterButton: View {
     var enabled = true
     /// The ring. The disc is the accent.
     var tint: Color = .white
+    var diameter: CGFloat = 68
     let action: () -> Void
     @Environment(\.theme) private var theme
 
@@ -161,12 +157,42 @@ struct ShutterButton: View {
                 Circle().strokeBorder(tint.opacity(enabled ? 0.9 : 0.32), lineWidth: 3)
                 Circle().fill(theme.palette.accent.opacity(enabled ? 1 : 0.4)).padding(7)
             }
-            .frame(width: 68, height: 68)
+            .frame(width: diameter, height: diameter)
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
         .accessibilityLabel(label)
+    }
+}
+
+/// Pinned controls use equal side columns to keep the shutter centered.
+struct CameraShutterRow: View {
+    let label: String
+    var enabled = true
+    var showsShutter = true
+    var status: String?
+    let action: () -> Void
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "bolt")
+                .font(.system(size: 20))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityHidden(true)
+            if showsShutter {
+                ShutterButton(label: label, enabled: enabled, tint: theme.palette.border, diameter: 58, action: action)
+            } else {
+                Color.clear.frame(width: 58, height: 58).accessibilityHidden(true)
+            }
+            Text(status ?? "").font(theme.body(11, weight: .medium)).multilineTextAlignment(.center)
+                .padding(.horizontal, 8).padding(.vertical, 3)
+                .background(status == nil ? .clear : theme.cardSurface, in: Capsule())
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .accessibilityHidden(status == nil)
+        }
+        .foregroundStyle(theme.palette.textSecondary)
     }
 }
 
@@ -236,44 +262,71 @@ func cameraPhotoPreviewSize(in proposedSize: CGSize) -> CGSize {
     return size.width > size.height ? CGSize(width: min(size.width, size.height * 1.25), height: size.height) : size
 }
 
+func cardCaptureFrameHeight(safeHeight: CGFloat, copyHeight: CGFloat, allowsUpload: Bool) -> CGFloat {
+    // The normal copy reserve is 125pt, for the same 256pt total as the hosted frame.
+    let headerAndFooter: CGFloat = allowsUpload ? 185 : 131
+    return max(192, CameraStageDimensions.length(safeHeight) - headerAndFooter - copyHeight)
+}
+
 func cardGuideSize(stage proposed: CGSize, sourceAspect: Double) -> CGSize {
     let stage = CameraStageDimensions.size(proposed)
     guard sourceAspect.isFinite, sourceAspect > 0 else { return .zero }
-    let width = min(stage.width, stage.height * sourceAspect) * CardDetector.guideWidthFraction
-    return CGSize(width: width, height: width / CardDetector.aspectRatio)
+    let width = min(stage.width, stage.height * sourceAspect)
+    let height = min(stage.height, stage.width / sourceAspect)
+    let guideWidth = min(width * CardDetector.guideWidthFraction, height * CardDetector.aspectRatio)
+    return CGSize(width: guideWidth, height: guideWidth / CardDetector.aspectRatio)
+}
+
+/// The blank, live and still frames all keep the full source and the same guide.
+struct CardCaptureFrame<Media: View>: View {
+    var sourceAspect: Double = 4.0 / 3.0
+    let heightLimit: CGFloat
+    var ready = false
+    @ViewBuilder var media: () -> Media
+    @Environment(\.theme) private var theme
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Color(hex: 0x22231F)
+            .aspectRatio(sourceAspect, contentMode: .fit)
+            .frame(maxWidth: heightLimit * sourceAspect)
+            .overlay {
+                GeometryReader { geometry in
+                    let guide = cardGuideSize(stage: geometry.size, sourceAspect: sourceAspect)
+                    ZStack {
+                        media().frame(width: geometry.size.width, height: geometry.size.height)
+                        CornerBrackets()
+                            .stroke(ready ? CameraStageColors(theme: theme, scheme: scheme).success : .white.opacity(0.9),
+                                    style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                            .frame(width: guide.width, height: guide.height)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                }
+            }
+            // The web frame's rounded-xl (12px) against its 8px fields.
+            .clipShape(RoundedRectangle(cornerRadius: theme.radius * 1.5))
+            .frame(maxWidth: .infinity)
+    }
 }
 
 struct CameraPhotoStage<Preview: View>: View {
-    var card: Bool
-    var ready = false
-    var sourceAspect: Double = 3.0 / 4.0
     var hint: String?
     /// Space kept clear above the bottom edge for the shutter and its actions.
     var bottomReserve: CGFloat = 144
     @ViewBuilder var preview: () -> Preview
     @Environment(\.theme) private var theme
-    @Environment(\.colorScheme) private var colorScheme
-    private var colors: CameraStageColors { CameraStageColors(theme: theme, scheme: colorScheme) }
 
     var body: some View {
         GeometryReader { geometry in
             let size = CameraStageDimensions.size(geometry.size)
-            let frame = card ? size : cameraPhotoPreviewSize(in: size)
-            let guide = cardGuideSize(stage: size, sourceAspect: sourceAspect)
-            let width = guide.width
-            let height = width / CardDetector.aspectRatio
+            let frame = cameraPhotoPreviewSize(in: size)
             let compact = size.width > size.height
-            let railWidth = card ? max(0, (size.width - guide.width) / 2) : (size.width - frame.width) / 2
+            let railWidth = (size.width - frame.width) / 2
             ZStack {
-                (card ? colors.cardBackground : Color.black)
+                Color.black
                 preview().frame(width: frame.width, height: frame.height).clipped()
-                if card {
-                    PhotoStageMask(guide: CGRect(x: (size.width - width) / 2, y: (size.height - height) / 2, width: width, height: height))
-                        .fill(colors.cardBackground, style: FillStyle(eoFill: true))
-                    CornerBrackets().stroke(ready ? colors.success : colors.cardForeground.opacity(0.9),
-                                            style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                        .frame(width: width, height: height)
-                }
                 if let hint {
                     Text(hint).font(theme.body(15, weight: .semibold))
                         .foregroundStyle(.white).multilineTextAlignment(.center)
@@ -286,7 +339,6 @@ struct CameraPhotoStage<Preview: View>: View {
         }
     }
 }
-
 /// The four corners of the card guide, as the web's frame draws them.
 struct CornerBrackets: Shape {
     var length: CGFloat = 24
@@ -320,12 +372,4 @@ struct CornerBrackets: Shape {
     }
 }
 
-private struct PhotoStageMask: Shape {
-    let guide: CGRect
-    func path(in rect: CGRect) -> Path {
-        var path = Path(rect)
-        path.addRoundedRect(in: guide, cornerSize: CGSize(width: 10, height: 10))
-        return path
-    }
-}
 #endif

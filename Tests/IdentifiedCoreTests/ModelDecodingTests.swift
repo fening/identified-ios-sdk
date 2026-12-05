@@ -80,3 +80,23 @@ import IdentifiedTestSupport
     #expect(address.postCode == "GA183")
     #expect(address.street == nil)
 }
+
+@Test func reviewUsesCurrentCardAndFrontalSelfieEvidence() throws {
+    let front = Fixtures.document(DocType.licenseFront)
+    var center = Fixtures.document(DocType.selfie, role: SelfieRole.center)
+    center["media_purged_at"] = "2026-11-02T00:00:00Z"
+    let current = Fixtures.verificationCase(documents: [
+        Fixtures.document(DocType.licenseFront, superseded: true),
+        Fixtures.document(DocType.licenseFront, status: "rejected"),
+        front,
+        Fixtures.document(DocType.selfie, role: SelfieRole.left),
+        Fixtures.document(DocType.selfie, role: SelfieRole.right),
+        Fixtures.document(DocType.selfie),
+        center,
+    ])
+    let items = FlowRules.checklist(current, requiredDocuments: [DocType.licenseFront, DocType.licenseBack, DocType.selfie])
+    #expect(current.reviewDocument(for: items[0])?.id == front["id"] as? String)
+    #expect(current.reviewDocument(for: items[1]) == nil)
+    #expect(current.reviewDocument(for: items[2])?.id == center["id"] as? String)
+    #expect(current.reviewDocument(for: items[2])?.mediaPurgedAt == "2026-11-02T00:00:00Z")
+}

@@ -41,15 +41,27 @@ import IdentifiedTestSupport
     #expect(outputs.allSatisfy { $0.hint == .fitEdges })
 }
 
-@Test func cropsTheGuideFromAStill() throws {
+@Test func keepsTheLandscapeFrameBandOfAPortraitStill() throws {
     let engine = CardCaptureEngine()
-    engine.setViewSize(PixelSize(width: 390, height: 844))
-    _ = engine.process(flatFrame(width: 1080, height: 1440), at: 0)
-    let data = try #require(engine.crop(flatFrame(width: 3024, height: 4032)))
+    let data = try #require(engine.encodeStill(flatFrame(width: 3024, height: 4032)))
     let size = try #require(jpegSize(data))
-    // Exactly 82% of the entire 4:3 photo width, with no bleed.
-    #expect(abs(size.width - 3024 * 0.82) <= 2)
-    #expect(abs(size.width / size.height - CardDetector.aspectRatio) < 0.01)
+    #expect(size.width == 3024)
+    #expect(size.height == 2268)
+}
+
+@Test func keepsTheWholeLandscapeStill() throws {
+    let engine = CardCaptureEngine()
+    let data = try #require(engine.encodeStill(flatFrame(width: 4032, height: 3024)))
+    let size = try #require(jpegSize(data))
+    #expect(size.width == 4032)
+    #expect(size.height == 3024)
+}
+
+@Test func aPortraitCameraGetsALandscapeFrame() {
+    #expect(CaptureGeometry.cardFrameAspect(3024.0 / 4032) == 4.0 / 3)
+    #expect(CaptureGeometry.cardFrameAspect(16.0 / 9) == 16.0 / 9)
+    #expect(CaptureGeometry.cardSourceRect(source: PixelSize(width: 960, height: 1280))
+        == PixelRect(x: 0, y: 280, width: 960, height: 720))
 }
 
 @Test func fullSourceCardAnalysisIsIndependentOfStageAspect() throws {
@@ -60,6 +72,6 @@ import IdentifiedTestSupport
     landscape.setViewSize(.init(width: 844, height: 390))
     let first = try #require(portrait.process(source, at: 0))
     #expect(first == landscape.process(source, at: 0))
-    #expect(first.sourceAspect == source.size.width / source.size.height)
-    #expect(portrait.crop(source) == landscape.crop(source))
+    #expect(first.sourceAspect == CaptureGeometry.cardFrameAspect(source.size.width / source.size.height))
+    #expect(portrait.encodeStill(source) == landscape.encodeStill(source))
 }

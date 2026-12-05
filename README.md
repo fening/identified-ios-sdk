@@ -8,12 +8,12 @@ for the review findings.
 ## Install (Swift Package Manager)
 
 In Xcode choose **File > Add Package Dependencies** and enter
-`https://github.com/fening/identified-ios-sdk`, version **0.2.0** or newer. Or in
+`https://github.com/fening/identified-ios-sdk`, version **0.3.0** or newer. Or in
 `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/fening/identified-ios-sdk", from: "0.2.0"),
+    .package(url: "https://github.com/fening/identified-ios-sdk", from: "0.3.0"),
 ],
 targets: [
     .target(name: "YourApp", dependencies: [
@@ -28,7 +28,7 @@ Then `import Identified`. Your app's `Info.plist` needs
 ## Install (CocoaPods)
 
 ```ruby
-pod 'Identified', '0.2.0'
+pod 'Identified', '0.3.0'
 ```
 
 CocoaPods resolves `IdentifiedCore` at the same version.
@@ -37,8 +37,8 @@ To install the SDK directly from a Git tag, specify the same tag for both
 pods in the host's Podfile and run `pod install`.
 
 ```ruby
-pod 'IdentifiedCore', :git => 'https://github.com/fening/identified-ios-sdk.git', :tag => '0.2.0'
-pod 'Identified', :git => 'https://github.com/fening/identified-ios-sdk.git', :tag => '0.2.0'
+pod 'IdentifiedCore', :git => 'https://github.com/fening/identified-ios-sdk.git', :tag => '0.3.0'
+pod 'Identified', :git => 'https://github.com/fening/identified-ios-sdk.git', :tag => '0.3.0'
 ```
 
 ## Validation status

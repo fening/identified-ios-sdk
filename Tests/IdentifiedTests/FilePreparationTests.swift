@@ -52,6 +52,7 @@ private func png(width: Int, height: Int) -> Data {
     #expect(photo.data == data)
     #expect(photo.mimeType == "image/png")
     #expect(photo.method == .fileUpload)
+    #expect(photo.originalDisplayAspect == 2)
     let preview = try #require(photo.previewData)
     #expect(jpegSize(preview) == CGSize(width: 2000, height: 1000))
 }

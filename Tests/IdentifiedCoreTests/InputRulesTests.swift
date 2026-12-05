@@ -32,7 +32,7 @@ import Testing
     #expect(IDDetailsInput.options(allowed: ["work_permit", "state_id"], requiredChecks: ["biometric_face_match"]).map(\.key)
             == ["state_id", "work_permit"])
     #expect(IDDetailsInput.options(allowed: [], requiredChecks: ["biometric_face_match"]).map(\.key)
-            == ["national_id", "passport", "drivers_license", "state_id", "permanent_resident_card", "work_permit"])
+            == ["national_id", "passport", "drivers_license", "work_permit"])
 }
 
 @Test func passportIssuerLabelsUseTheFlowLanguageAndFallbackToCodes() {
@@ -146,4 +146,10 @@ import Testing
     #expect(ProofOfAddressRules.captureRole(forPage: 1) == nil)
     #expect(ProofOfAddressRules.captureRole(forPage: 2) == "page_2")
     #expect(ProofOfAddressRules.maxPages == 4)
+}
+
+@Test func reviewDateOfBirthUsesHostedLanguageAndKeepsTheCalendarDay() {
+    #expect(ReviewInput.displayDOB("1990-01-02", language: "en") == "2 Jan 1990")
+    #expect(ReviewInput.displayDOB("1990-01-02", language: "fr") == "2 janv. 1990")
+    #expect(ReviewInput.displayDOB("invalid", language: "en") == nil)
 }

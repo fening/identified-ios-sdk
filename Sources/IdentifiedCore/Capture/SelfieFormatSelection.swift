@@ -18,8 +18,9 @@ package enum SelfieFormatSelection {
         minimum.isFinite && maximum.isFinite && minimum <= 30 && maximum >= 30
     }
 
-    /// Prefer the smallest native 4:3 video format at least 1280x960, capped
-    /// at 1920x1440. Nil keeps the existing 720p session-preset fallback.
+    /// Prefer the largest native 4:3 video format between 1280x960 and
+    /// 1920x1440, so a selfie has the web's 1920x1440 where the camera offers it.
+    /// Nil keeps the existing 720p session-preset fallback.
     package static func preferredIndex(in candidates: [SelfieFormatCandidate], inputPrioritySupported: Bool) -> Int? {
         guard inputPrioritySupported else { return nil }
         return candidates.indices.filter { index in
@@ -32,7 +33,7 @@ package enum SelfieFormatSelection {
         }.min { lhs, rhs in
             let left = candidates[lhs].width * candidates[lhs].height
             let right = candidates[rhs].width * candidates[rhs].height
-            return left == right ? lhs < rhs : left < right
+            return left == right ? lhs < rhs : left > right
         }
     }
 }

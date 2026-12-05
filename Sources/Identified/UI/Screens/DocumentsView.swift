@@ -2,6 +2,7 @@
 import IdentifiedCore
 import SwiftUI
 import UniformTypeIdentifiers
+import UIKit
 
 /// `Documents.tsx` for the ID phase. Proof of address has its own screen.
 struct DocumentsView: View {
@@ -11,18 +12,22 @@ struct DocumentsView: View {
     @EnvironmentObject private var flow: FlowModel
     @Environment(\.theme) private var theme
     @Environment(\.captureEnvironment) private var capture
+    @ScaledMetric(relativeTo: .body) private var captureCopyHeight: CGFloat = 125
     @State private var index = 0
     @State private var stage: Stage = .brief
     @State private var error: String?
     @State private var started = false
+    @State private var camera: CardCameraModel?
+    @State private var sourceAspect: Double = 4.0 / 3.0
     @State private var operationTask: Task<Void, Never>?
     @State private var showsFilePicker = false
+    @State private var showsTips = false
     @State private var pendingFileType: String?
 
     private enum Stage: Equatable {
         case brief, camera, importing
         case preview(CapturedPhoto)
-        case uploading
+        case uploading(CapturedPhoto)
     }
 
     var body: some View {
@@ -30,68 +35,106 @@ struct DocumentsView: View {
         let firstIndex = startAt.flatMap { steps.firstIndex(of: $0) } ?? 0
         if steps.indices.contains(index) {
             let docType = steps[index]
-            let allowIdPhoto = flow.canUploadIDPhoto(docType)
-            VStack(spacing: 0) {
-                if stage == .uploading || stage == .importing {
-                    LoadingView(text: stage == .importing ? copy.string("documents.preparing") : copy.string("documents.uploading"),
-                                detail: stage == .importing ? nil : copy.string("documents.uploading_detail"))
+            GeometryReader { geometry in
+                // Keep the entire picture above guidance and the pinned controls.
+                // A tall source can narrow the frame without cropping the sensor.
+                let wrapsTitle = docType == DocType.licenseBack || copy.language == "fr"
+                let frameHeight = cardCaptureFrameHeight(
+                    safeHeight: geometry.size.height,
+                    copyHeight: captureCopyHeight * (wrapsTitle ? 1.24 : 1),
+                    allowsUpload: flow.canUploadIDPhoto(docType)
+                )
+                if stage == .importing {
+                    LoadingView(text: copy.string("documents.preparing"))
                 } else {
-                    FlowScaffold(title: isPreview ? captureTitle(docType) : DocLabel.text(docType, copy: copy), subtitle: subtitle, step: .documents,
-                                 compactTitle: isPreview,
-                                 showsFooter: stage == .brief,
-                                 onBack: index > firstIndex ? { index -= 1; stage = .brief; error = nil } : nil) {
-                        VStack(alignment: .leading, spacing: 16) {
-                            if case let .preview(photo) = stage {
-                                let continueToBack = flow.mode == .firstRun && photo.method != .fileUpload
-                                    && (docType == DocType.licenseFront || docType == DocType.governmentId)
-                                    && steps.indices.contains(index + 1) && steps[index + 1] == DocType.licenseBack
-                                    && !flow.canUploadIDPhoto(DocType.licenseBack)
-                                CapturePreview(image: photo.previewData ?? photo.data, label: DocLabel.text(docType, copy: copy), retrying: error != nil,
-                                               useLabel: continueToBack ? copy.string("camera.use_and_take_back") : nil,
-                                               retakeLabel: photo.method == .fileUpload ? copy.string("documents.choose_another") : nil,
-                                               confirmBody: docType == DocType.licenseBack ? copy.string("confirm.body_back") : nil, retake: {
-                                    error = nil
-                                    if photo.method == .fileUpload {
-                                        stage = .brief
-                                        choosePhoto(for: docType)
-                                    } else {
-                                        stage = .camera
-                                    }
-                                }) {
-                                    operationTask = Task { await upload(photo, docType: docType, isLast: index == steps.count - 1, continueToBack: continueToBack) }
+                    FlowScaffold(title: title(for: docType), subtitle: captureSubtitle,
+                                 step: .documents, compactTitle: isFilePhoto || isRetry, showsFooter: !hasPhoto,
+                                 onBack: backAction(for: steps, firstIndex: firstIndex), allowsBack: !isUploading) {
+                        VStack(spacing: 12) {
+                            switch stage {
+                            case .brief:
+                                Button { openCapture() } label: {
+                                    CardCaptureFrame(sourceAspect: sourceAspect, heightLimit: frameHeight) { Color.clear }
                                 }
-                            } else {
-                                brief(docType)
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(copy.string("capture.open"))
+                            case .camera:
+                                if let camera {
+                                    CardCameraView(model: camera, aspect: $sourceAspect, heightLimit: frameHeight) {
+                                        cameraUnavailable(for: docType)
+                                    }
+                                }
+                            case let .preview(photo), let .uploading(photo):
+                                if let image = UIImage(data: photo.previewData ?? photo.data), image.size.height > 0 {
+                                    let aspect = photo.originalDisplayAspect ?? Double(image.size.width / image.size.height)
+                                    CardCaptureFrame(sourceAspect: aspect, heightLimit: frameHeight) {
+                                        Image(uiImage: image).resizable().scaledToFit()
+                                            .accessibilityLabel(copy.format("camera.preview", DocLabel.text(docType, copy: copy)))
+                                    }
+                                }
+                                if isUploading {
+                                    ProgressView(copy.string("documents.uploading"))
+                                        .tint(theme.palette.accent)
+                                    BodyText(copy.string("documents.uploading_detail"), secondary: true, size: 13)
+                                } else {
+                                    // The hosted review: 15px text with relaxed leading,
+                                    // then 52px pills 16px below it and 8px apart.
+                                    VStack(spacing: 8) {
+                                        Text(copy.string("confirm.body"))
+                                            .font(theme.body(15))
+                                            .lineSpacing(6)
+                                            .foregroundStyle(theme.palette.textSecondary)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                            .padding(.horizontal, 4)
+                                            // CSS centres each 24px line, so the box carries
+                                            // about 3px of half-leading above and below.
+                                            .padding(.top, 3)
+                                            .padding(.bottom, 11)
+                                        PrimaryButton(title: error == nil ? copy.string("camera.use") : copy.string("capture.retry_upload"), minHeight: 52) {
+                                            operationTask = Task { await upload(photo, docType: docType, steps: steps) }
+                                        }
+                                        SecondaryButton(title: photo.method == .fileUpload ? copy.string("documents.choose_another") : copy.string("camera.retake"), minHeight: 52) {
+                                            if photo.method == .fileUpload {
+                                                stage = .brief
+                                                choosePhoto(for: docType)
+                                            } else {
+                                                openCapture()
+                                            }
+                                        }
+                                    }
+                                }
+                            case .importing:
+                                EmptyView()
+                            }
+                            if stage == .brief || stage == .camera || (hasPhoto && !isFilePhoto && !isUploading && !isRetry) {
+                                tips(docType)
                             }
                             if let error { ErrorText(message: error) }
                             CapturedStripView()
                         }
                     } footer: {
-                        PrimaryButton(title: copy.string("brief.take_id_photo")) { error = nil; stage = .camera }
-                        if allowIdPhoto {
-                            SecondaryButton(title: copy.string("documents.choose_photo")) { choosePhoto(for: docType) }
+                        switch stage {
+                        case .brief, .camera:
+                            if flow.canUploadIDPhoto(docType) {
+                                CameraTextButton(title: copy.string("capture.upload_instead"), systemImage: "square.and.arrow.up",
+                                                 tint: theme.palette.textSecondary) {
+                                    stopCamera()
+                                    stage = .brief
+                                    choosePhoto(for: docType)
+                                }
+                                .accessibilityLabel(copy.string("documents.choose_photo"))
+                            }
+                            if let camera, stage == .camera {
+                                CardCameraControls(model: camera, label: DocLabel.text(docType, copy: copy))
+                            } else {
+                                CameraShutterRow(label: copy.string("brief.take_id_photo")) { openCapture() }
+                            }
+                        case .preview, .uploading, .importing:
+                            EmptyView()
                         }
                     }
                 }
-            }
-            .fullScreenCover(isPresented: Binding(get: { stage == .camera }, set: { if !$0 && stage == .camera { stage = .brief } })) {
-                CardCameraView(label: DocLabel.text(docType, copy: copy), title: captureTitle(docType), environment: capture,
-                               onCapture: { stage = .preview($0) }, close: { stage = .brief },
-                               onNoCamera: allowIdPhoto ? {
-                                   stage = .brief
-                                   error = copy.string("documents.no_camera_upload")
-                               } : nil,
-                               onUpload: allowIdPhoto ? {
-                                   stage = .brief
-                                   // Let the camera cover finish closing before the file picker opens.
-                                   Task {
-                                       try? await Task.sleep(for: .milliseconds(450))
-                                       choosePhoto(for: docType)
-                                   }
-                               } : nil)
-                    .environmentObject(flow)
-                    .environment(\.theme, theme)
-                    .environment(\.verificationCopy, copy)
             }
             .fileImporter(isPresented: $showsFilePicker, allowedContentTypes: [.jpeg, .png]) { result in
                 let requested = pendingFileType
@@ -103,14 +146,21 @@ struct DocumentsView: View {
                     error = copy.string("documents.invalid_photo")
                 }
             }
-            .onDisappear { operationTask?.cancel() }
+            .onChange(of: index) { _ in showsTips = false }
+            .onDisappear {
+                operationTask?.cancel()
+                if stage == .camera {
+                    stopCamera()
+                    stage = .brief
+                }
+            }
             .onAppear {
                 guard !started else { return }
                 started = true
                 index = firstIndex
-                if openCamera, startAt == steps[firstIndex], !flow.canUploadIDPhoto(steps[firstIndex]) {
-                    stage = .camera
-                }
+                let firstType = steps[firstIndex]
+                let explicit = openCamera && startAt == firstType && !flow.canUploadIDPhoto(firstType)
+                openCameraIfAllowed(for: firstType, explicit: explicit)
             }
         }
     }
@@ -136,22 +186,113 @@ struct DocumentsView: View {
         }
     }
 
-    private var subtitle: String? { nil }
-
-    private var isPreview: Bool {
-        if case .preview = stage { return true }
+    private var isUploading: Bool {
+        if case .uploading = stage { return true }
         return false
     }
 
-    /// "Capture the front of the ID" or "Now capture the back of the ID".
-    private func captureTitle(_ docType: String) -> String {
-        docType == DocType.licenseBack ? copy.string("capture.title.back") : copy.string("capture.title.front")
+    private func openCameraIfAllowed(for type: String, explicit: Bool = false) {
+        guard DocType.isGovernmentIDPhoto(type),
+              explicit || !capture.needsPermission || CameraPermission.status == .authorized else { return }
+        openCapture()
     }
 
-    @ViewBuilder
-    private func brief(_ docType: String) -> some View {
+    private func openCapture() {
+        guard stage != .camera else { return }
+        error = nil
+        camera = CardCameraModel(environment: capture) { photo in
+            guard stage == .camera else { return }
+            sourceAspect = camera?.sourceAspect ?? sourceAspect
+            stopCamera()
+            stage = .preview(photo)
+        }
+        stage = .camera
+    }
+
+    private func stopCamera() {
+        camera?.stop()
+        camera = nil
+    }
+
+    private func cameraUnavailable(for type: String) {
+        if flow.canUploadIDPhoto(type) {
+            stopCamera()
+            stage = .brief
+            error = copy.string("documents.no_camera_upload")
+        } else {
+            flow.failWithoutCamera()
+        }
+    }
+
+    private func backAction(for steps: [String], firstIndex: Int) -> (() -> Void)? {
+        switch stage {
+        case .camera, .preview:
+            return {
+                stopCamera()
+                stage = .brief
+                error = nil
+            }
+        default: break
+        }
+        if index > firstIndex {
+            return {
+                stopCamera()
+                index -= 1
+                stage = .brief
+                error = nil
+                openCameraIfAllowed(for: steps[index])
+            }
+        }
+        // At the first side the ordinary Back button leaves the page.
+        return nil
+    }
+
+    private func title(for type: String) -> String {
+        if isFilePhoto || isRetry { return copy.string("confirm.title") }
+        return type == DocType.licenseBack ? copy.string("capture.title.back") : copy.string("capture.title.front")
+    }
+
+    private var hasPhoto: Bool {
+        switch stage {
+        case .preview, .uploading: true
+        default: false
+        }
+    }
+
+    private var isFilePhoto: Bool {
+        switch stage {
+        case let .preview(photo), let .uploading(photo): photo.method == .fileUpload
+        default: false
+        }
+    }
+
+    private var isRetry: Bool {
+        if case .preview = stage { return error != nil }
+        return false
+    }
+
+    private var captureSubtitle: String? {
+        isFilePhoto || isRetry ? nil : copy.string("capture.clarity")
+    }
+
+    private func tips(_ docType: String) -> some View {
         let (lead, points) = briefCopy(for: docType)
-        CaptureBriefView(lead: lead, points: points)
+        return VStack(alignment: .leading, spacing: 4) {
+            Button {
+                showsTips.toggle()
+            } label: {
+                Text(copy.string("capture.tips")).font(theme.body(13, weight: .semibold))
+                    .foregroundStyle(theme.palette.accent)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(showsTips ? copy.string("capture.tips.expanded") : copy.string("capture.tips.collapsed"))
+            if showsTips {
+                CaptureBriefView(lead: lead, points: points)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// `captureBriefs.ts`.
@@ -159,8 +300,11 @@ struct DocumentsView: View {
         let card = [copy.string("brief.card.point1"), copy.string("brief.card.point2"), copy.string("brief.card.point3")]
         switch docType {
         case DocType.licenseBack:
+            let idType = flow.session?.idDetails?.idType
+            let lastTip = idType == "drivers_license" || idType == "state_id"
+                ? copy.string("capture.tips.barcode") : copy.string("brief.license_back.point3")
             return (copy.string("brief.license_back.lead"),
-                    [copy.string("brief.license_back.point1"), copy.string("brief.license_back.point2"), copy.string("brief.license_back.point3")])
+                    [copy.string("brief.license_back.point1"), copy.string("brief.license_back.point2"), lastTip])
         case DocType.governmentId:
             return (copy.string("brief.government_id.lead"), card)
         default:
@@ -168,22 +312,23 @@ struct DocumentsView: View {
         }
     }
 
-    private func upload(_ photo: CapturedPhoto, docType: String, isLast: Bool, continueToBack: Bool) async {
+    private func upload(_ photo: CapturedPhoto, docType: String, steps: [String]) async {
         let sourcePath = flow.path
-        stage = .uploading
+        stage = .uploading(photo)
         error = nil
         do {
             try await flow.upload(docType: docType, data: photo.data, mimeType: photo.mimeType, captureMethod: photo.method,
                                   uploadID: photo.uploadID, previewData: photo.previewData)
             guard !Task.isCancelled, flow.path == sourcePath else { return }
-            if flow.mode == .resume || isLast {
+            if flow.mode == .resume || index == steps.count - 1 {
                 // NavigationStack retains this route for Back. Restore its
                 // accepted preview before pushing the next screen.
                 stage = .preview(photo)
                 flow.completed(.documents)
             } else {
                 index += 1
-                stage = continueToBack ? .camera : .brief
+                stage = .brief
+                openCameraIfAllowed(for: steps[index])
             }
         } catch FlowError.idPhotoUploadUnavailable {
             guard !Task.isCancelled, flow.path == sourcePath else { return }

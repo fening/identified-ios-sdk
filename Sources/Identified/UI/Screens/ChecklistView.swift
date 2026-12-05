@@ -93,9 +93,10 @@ private struct ChecklistRow: View {
         Card {
             HStack(spacing: 16) {
                 ZStack {
-                    Circle().fill(item.complete ? theme.palette.success.opacity(0.14) : theme.palette.border).frame(width: 44, height: 44)
+                    // The web's checklist discs: slate #E2E8F0 to do, #F1F5F9 with #1E293B ink when done.
+                    Circle().fill(item.complete ? Color(hex: 0xF1F5F9) : Color(hex: 0xE2E8F0)).frame(width: 44, height: 44)
                     if item.complete {
-                        Image(systemName: "checkmark").font(.system(size: 13, weight: .bold)).foregroundStyle(theme.palette.success)
+                        Image(systemName: "checkmark").font(.system(size: 13, weight: .bold)).foregroundStyle(Color(hex: 0x1E293B))
                     } else {
                         Text("\(number)").font(theme.body(15, weight: .semibold)).foregroundStyle(theme.palette.textPrimary)
                     }
@@ -104,8 +105,8 @@ private struct ChecklistRow: View {
                 Text(DocLabel.text(item.key, copy: copy)).font(theme.body(16, weight: .medium)).foregroundStyle(theme.palette.textPrimary)
                 Spacer()
                 Text(item.complete ? copy.string("checklist.done") : copy.string("checklist.required"))
-                    .font(theme.body(13, weight: .medium))
-                    .foregroundStyle(item.complete ? theme.palette.success : theme.palette.textSecondary)
+                    .font(theme.body(13, weight: item.complete ? .medium : .regular))
+                    .foregroundStyle(item.complete ? Color(hex: 0x1E293B) : theme.palette.textSecondary)
             }
             if replaceable {
                 LinkButton(title: copy.format("checklist.replace", DocLabel.text(item.key, copy: copy)), action: replace)

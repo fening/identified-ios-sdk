@@ -34,12 +34,15 @@ package struct CapturedPhoto: Equatable, Sendable {
     package let method: DocumentCaptureSource
     package let mimeType: String
     package let previewData: Data?
+    package let originalDisplayAspect: Double?
 
-    package init(data: Data, method: DocumentCaptureSource, mimeType: String = "image/jpeg", previewData: Data? = nil) {
+    package init(data: Data, method: DocumentCaptureSource, mimeType: String = "image/jpeg",
+                 previewData: Data? = nil, originalDisplayAspect: Double? = nil) {
         self.data = data
         self.method = method
         self.mimeType = mimeType
         self.previewData = previewData
+        self.originalDisplayAspect = originalDisplayAspect
     }
 }
 
