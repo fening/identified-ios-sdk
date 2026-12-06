@@ -63,7 +63,9 @@ import UIKit
     let view = SelfieReviewImage(image: image).frame(width: 320)
     let host = UIHostingController(rootView: view)
     let size = host.sizeThatFits(in: CGSize(width: 320, height: 1000))
-    #expect(size.height <= 320)
+    // The web's max-h-[52dvh]: the photo's own height at full width, capped at 52% of the screen.
+    let expected = min(320 * 1280 / 720, UIScreen.main.bounds.height * 0.52)
+    #expect(abs(size.height - expected) < 1)
     let renderer = ImageRenderer(content: view)
     renderer.scale = 1
     let rendered = try #require(renderer.uiImage?.cgImage)

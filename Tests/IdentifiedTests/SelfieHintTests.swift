@@ -13,5 +13,5 @@ import IdentifiedCore
     #expect(SelfieHint.text(phase: .left, status: .ok, yaw: -0.2) == "Good — keep turning left")
     #expect(SelfieHint.text(phase: .left, status: .ok, yaw: -0.5) == "Perfect — hold it there")
     #expect(SelfieHint.text(phase: .right, status: .ok, yaw: -0.4) == "Look slightly right")
-    #expect(SelfieHint.text(phase: .center, status: .ok, yaw: -0.4) == "Back to centre")
+    #expect(SelfieHint.text(phase: .center, status: .ok, yaw: -0.4) == "Look straight ahead")
 }

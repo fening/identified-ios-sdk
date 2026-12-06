@@ -5,10 +5,10 @@ private func format(_ width: Int, _ height: Int, fps30: Bool = true) -> SelfieFo
     .init(width: width, height: height, supports30FPS: fps30)
 }
 
-@Test func selfieFormatSelectsTheSmallestQualifyingNativeFourByThreeVideo() {
+@Test func selfieFormatSelectsTheLargestQualifyingNativeFourByThreeVideo() {
     let candidates = [format(1920, 1440), format(1440, 1080), format(1280, 960), format(1280, 720)]
-    #expect(SelfieFormatSelection.preferredIndex(in: candidates, inputPrioritySupported: true) == 2)
-    #expect(SelfieFormatSelection.preferredIndex(in: [format(1920, 1440), format(1440, 1080)], inputPrioritySupported: true) == 1)
+    #expect(SelfieFormatSelection.preferredIndex(in: candidates, inputPrioritySupported: true) == 0)
+    #expect(SelfieFormatSelection.preferredIndex(in: [format(1440, 1080), format(1280, 960)], inputPrioritySupported: true) == 0)
     #expect(SelfieFormatSelection.preferredIndex(in: [format(960, 1280)], inputPrioritySupported: true) == 0)
 }
 

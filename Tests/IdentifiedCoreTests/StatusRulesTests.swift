@@ -59,3 +59,38 @@ private func summary(_ status: String, checks: [[String: Any]] = [], notes: Stri
     #expect(summary("changes_requested", notes: "Retake the back").reviewerNote == "Retake the back")
     #expect(summary("approved", notes: "ok").reviewerNote == nil)
 }
+
+@Test func statusTypeMismatchNeverEchoesUnknownDocumentTypeFields() {
+    let mismatch = check("id_document", result: ["selected_id_type": "passport", "detected_id_type": "SYNTHETIC-UNKNOWN"])
+    #expect(summary("manual_review", checks: [mismatch]).reviewIssue == .typeMismatch(selected: "Passport", detected: nil))
+}
+
+@Test func onlyPassedNIAFaceMatchConfirmsTheRegistry() {
+    let details = Fixtures.session(["id_details": ["id_type": "national_id", "id_country": "GH"]]).idDetails
+    let cleared = Fixtures.verificationCase(overrides: ["checks": [
+        ["check_type": "biometric_face_match", "provider": "nia", "status": "passed"],
+    ]])
+    let failed = Fixtures.verificationCase(overrides: ["checks": [
+        ["check_type": "biometric_face_match", "provider": "nia", "status": "failed"],
+        ["check_type": "biometric_liveness", "provider": "nia", "status": "passed"],
+    ]])
+    #expect(StatusRules.confirmedRegistry(for: cleared, details: details) == "NIA")
+    #expect(StatusRules.confirmedRegistry(for: failed, details: details) == nil)
+    #expect(StatusRules.confirmedRegistry(for: cleared, details: nil) == nil)
+}
+
+@Test func screeningsFoldIntoOneRowPerKindInWebOrder() {
+    let items = StatusRules.screeningItems([
+        ["kind": "criminal_record", "status": "clear"],
+        ["kind": "driving_licence_authority", "status": "pending"],
+        ["kind": "driving_licence", "status": "clear"],
+        ["kind": "global_watchlist", "status": "consider"],
+        ["kind": "proof_of_address", "status": "cancelled"],
+        ["status": "pending"],
+    ])
+    #expect(items == [
+        ScreeningItem(kind: "global_watchlist", state: .inReview),
+        ScreeningItem(kind: "driving_licence", state: .running),
+        ScreeningItem(kind: "criminal_record", state: .clear),
+    ])
+}

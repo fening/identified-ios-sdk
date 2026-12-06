@@ -10,21 +10,27 @@ struct CapturedStripView: View {
 
     var body: some View {
         if !flow.capturedItems.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(spacing: 8) {
                 Text(copy.string("captured.title"))
                     .font(theme.body(12, weight: .medium))
                     .foregroundStyle(theme.palette.textSecondary)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(alignment: .top, spacing: 8) {
-                        ForEach(flow.capturedItems) { item in tile(item) }
-                    }
-                    .padding(.bottom, 8)
+                ViewThatFits(in: .horizontal) {
+                    tiles.fixedSize(horizontal: true, vertical: false)
+                    ScrollView(.horizontal, showsIndicators: false) { tiles }
                 }
+                .frame(maxWidth: .infinity)
             }
             .padding(.top, 12)
             .overlay(alignment: .top) { theme.palette.border.frame(height: 1) }
             .accessibilityIdentifier("identified.captured.strip")
         }
+    }
+
+    private var tiles: some View {
+        HStack(alignment: .top, spacing: 8) {
+            ForEach(flow.capturedItems) { item in tile(item) }
+        }
+        .padding(.bottom, 8)
     }
 
     private func tile(_ item: AcceptedCapture) -> some View {

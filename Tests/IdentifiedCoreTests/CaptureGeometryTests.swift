@@ -121,3 +121,27 @@ private func close(_ a: PixelRect?, _ b: PixelRect, tolerance: Double = 0.05) ->
     #expect(wider.midX == 2000 && wider.midY == 2000)
     #expect(abs(wider.width / wider.height - CardDetector.aspectRatio) < 1e-9)
 }
+
+@Test func veryWideCardSourcePreservesExactGuideAspect() {
+    let crop = CaptureGeometry.guideCrop(visible: .init(x: 0, y: 0, width: 1800, height: 300), margin: 1)
+    #expect(crop.width / crop.height == CardDetector.aspectRatio)
+    #expect(crop.midX == 900 && crop.midY == 150)
+}
+
+@Test func inlineSelfieFrameIsNeverTallerThanSquareAndFillsIt() throws {
+    #expect(CaptureGeometry.selfieFrameAspect(9.0 / 16) == 1)
+    #expect(CaptureGeometry.selfieFrameAspect(0.75) == 1)
+    #expect(CaptureGeometry.selfieFrameAspect(4.0 / 3) == 4.0 / 3)
+    #expect(CaptureGeometry.selfieFrameAspect(.nan) == 1)
+    // A 9:16 camera in a 390x390 frame: the frame shows a centred square band, full width.
+    let source = PixelSize(width: 1080, height: 1920)
+    let stage = PixelSize(width: 390, height: 390)
+    #expect(try #require(CaptureGeometry.selfieFramingRect(source: source, stage: stage, fill: true)) == PixelRect(x: 0, y: 420, width: 1080, height: 1080))
+    let crop = try #require(CaptureGeometry.selfieCaptureRect(source: source, stage: stage, fill: true))
+    #expect(abs(crop.midY - 960) < 1e-9)
+    #expect(abs(crop.width - 2 * CaptureGeometry.ringFraction * 1080 * 1.2) < 1e-9)
+    // A 3:4 camera fills a 3:4 frame exactly, as fitting did.
+    let even = PixelSize(width: 960, height: 1280)
+    let evenStage = PixelSize(width: 390, height: 520)
+    #expect(CaptureGeometry.selfieFramingRect(source: even, stage: evenStage) == CaptureGeometry.selfieFramingRect(source: even, stage: evenStage, fill: true))
+}

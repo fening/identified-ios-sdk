@@ -12,11 +12,16 @@ public struct IdentifiedConfiguration: Sendable {
     public var sessionToken: String
     public var baseURL: URL
     public var appearance: Appearance
+    /// The label of the button on the last screen that hands the subject back to
+    /// your app. Nil follows the hosted flow: "Done" once verified, otherwise
+    /// "Return to" your business name as set in the console.
+    public var returnButtonTitle: String?
 
-    public init(sessionToken: String, baseURL: URL = IdentifiedConfiguration.productionBaseURL, appearance: Appearance = Appearance()) {
+    public init(sessionToken: String, baseURL: URL = IdentifiedConfiguration.productionBaseURL, appearance: Appearance = Appearance(), returnButtonTitle: String? = nil) {
         self.sessionToken = sessionToken
         self.baseURL = baseURL
         self.appearance = appearance
+        self.returnButtonTitle = returnButtonTitle
     }
 }
 

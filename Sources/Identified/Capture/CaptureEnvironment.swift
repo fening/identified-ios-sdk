@@ -1,4 +1,5 @@
 import Foundation
+import IdentifiedCore
 import SwiftUI
 
 enum CameraPosition: Sendable {
@@ -13,6 +14,10 @@ struct CaptureEnvironment: Sendable {
     let makeSource: @Sendable (CameraPosition) -> FrameSource?
     /// False for fixtures, which need no camera permission.
     let needsPermission: Bool
+    /// The selfie's face detector. Fixtures replay faceless scenes, so they use
+    /// one that reports itself unavailable and the flow reaches the timed
+    /// sequence the way a device without a working detector would.
+    var makeFaceDetector: @Sendable () -> FaceDetecting = { FaceLandmarkDetector() }
 
     static var current: CaptureEnvironment {
         #if DEBUG
@@ -35,10 +40,18 @@ struct CaptureEnvironment: Sendable {
     static var fixture: CaptureEnvironment {
         CaptureEnvironment(makeSource: { position in
             FixtureFrameSource(images: [position == .back ? FixtureScenes.card() : FixtureScenes.noFace()])
-        }, needsPermission: false)
+        }, needsPermission: false, makeFaceDetector: { UnavailableFaceDetector() })
     }
     #endif
 }
+
+#if DEBUG
+/// A detector that cannot run, for fixture scenes.
+struct UnavailableFaceDetector: FaceDetecting {
+    struct Unavailable: Error {}
+    func detect(in frame: CameraFrame) throws -> IdentifiedCore.FaceObservation? { throw Unavailable() }
+}
+#endif
 
 private struct CaptureEnvironmentKey: EnvironmentKey {
     static let defaultValue = CaptureEnvironment.live

@@ -10,11 +10,12 @@ final class SelfieCameraModel: ObservableObject {
     @Published private(set) var sourceAspect = 0.75
     let camera: CameraSession
     private var cameraChanges: AnyCancellable?
-    private let engine = SelfieCaptureEngine()
+    private let engine: SelfieCaptureEngine
     private let onComplete: @MainActor ([String: CapturedPhoto]) -> Void
 
     init(environment: CaptureEnvironment, onComplete: @escaping @MainActor ([String: CapturedPhoto]) -> Void) {
         camera = CameraSession(environment: environment, position: .front)
+        engine = SelfieCaptureEngine(detector: environment.makeFaceDetector())
         self.onComplete = onComplete
         cameraChanges = camera.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
     }
@@ -35,8 +36,9 @@ final class SelfieCameraModel: ObservableObject {
         }
     }
 
+    /// The inline frame fills: its preview is trimmed to the frame, as on the web.
     func setViewSize(_ size: CGSize) {
-        engine.setViewSize(PixelSize(width: size.width, height: size.height))
+        engine.setViewSize(PixelSize(width: size.width, height: size.height), fill: true)
     }
 
     func pressShutter() {
@@ -62,10 +64,12 @@ final class SelfieCameraModel: ObservableObject {
     }
 }
 
-/// `FluidTurnChallenge.tsx` full screen: the preview in a circle, the hint
-/// under it, the countdown, the pose stepper, and the timed fallback.
+/// `FluidTurnChallenge.tsx` in the page, as the hosted flow shows it on a phone:
+/// Back, the rounded viewfinder with the live hint under it, and the shutter
+/// row pinned at the bottom.
 struct SelfieCameraView: View {
     @Environment(\.verificationCopy) private var copy
+    @Environment(\.scenePhase) private var scenePhase
     let close: () -> Void
     @StateObject private var model: SelfieCameraModel
     @EnvironmentObject private var flow: FlowModel
@@ -79,11 +83,49 @@ struct SelfieCameraView: View {
 
     var body: some View {
         let dark = model.output?.dark == true
-        GeometryReader { safeGeometry in
-            cameraLayout(safeArea: safeGeometry.safeAreaInsets)
-                .ignoresSafeArea()
+        let output = model.output
+        let problem = model.camera.state == .denied || model.camera.state == .failed
+        // The web caps the stage at the screen height (100dvh) less 256: the whole screen, safe areas included.
+        GeometryReader { geometry in
+        FlowScaffold(showsLockup: false, onBack: close) {
+            VStack(alignment: .leading, spacing: 0) {
+                SelfieInlineStage(
+                    presentation: SelfiePresentation.from(output: output, copy: copy),
+                    sourceAspect: model.sourceAspect,
+                    stageWidth: geometry.size.width,
+                    heightLimit: max(192, geometry.size.height + geometry.safeAreaInsets.top + geometry.safeAreaInsets.bottom - 256),
+                    onStageSize: { model.setViewSize($0) }
+                ) {
+                    CameraPreview(source: model.camera.source, aspectFit: false, backgroundColor: .clear)
+                }
+                switch model.camera.state {
+                case .denied:
+                    BodyText(copy.string("camera.denied.body"), secondary: true, size: 14).padding(.top, 16)
+                    Button(copy.string("camera.denied.settings")) {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    }.tint(theme.palette.accent).padding(.top, 8)
+                case .failed:
+                    BodyText(copy.string("camera.failed.body"), secondary: true, size: 14).padding(.top, 16)
+                    Button(copy.string("camera.retry")) { Task { await model.start() } }
+                        .tint(theme.palette.accent).padding(.top, 8)
+                default:
+                    EmptyView()
+                }
+            }
+        } footer: {
+            if !problem {
+                if output?.mode == .timedWaiting {
+                    PrimaryButton(title: copy.string("selfie.timed.start")) { model.startTimed() }
+                } else {
+                    CameraShutterRow(label: copy.string("selfie.shutter"),
+                                     enabled: output?.update?.shutterAvailable == true,
+                                     showsShutter: (output?.phase ?? .position) == .position && output?.mode != .timed,
+                                     status: model.camera.state == .running ? copy.string("capture.auto_on") : nil) { model.pressShutter() }
+                }
+            }
         }
-        .statusBarHidden()
+        }
+        .navigationBarBackButtonHidden(true)
         .task { await model.start() }
         .onDisappear {
             model.camera.stop()
@@ -102,45 +144,130 @@ struct SelfieCameraView: View {
         .onChange(of: model.camera.state) { state in
             if state == .unavailable { flow.failWithoutCamera() }
         }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active, model.camera.state == .denied, CameraPermission.status == .authorized {
+                Task { await model.start() }
+            }
+        }
     }
+}
 
-    private func cameraLayout(safeArea: EdgeInsets) -> some View {
-        let output = model.output
-        return GeometryReader { geometry in
-            ZStack {
-                SelfieCameraStage(
-                    presentation: SelfiePresentation.from(output: output, copy: copy),
-                    sourceAspect: model.sourceAspect,
-                    safeArea: safeArea
-                ) {
-                    CameraPreview(source: model.camera.source, aspectFit: true)
-                }
-                if model.camera.state == .denied || model.camera.state == .failed {
-                    CameraProblemView(state: model.camera.state) { Task { await model.start() } }
-                        .background(.black.opacity(0.95))
-                }
-                VStack {
-                    HStack { CameraBackButton(action: close); Spacer() }
-                        .padding(.horizontal, 12)
-                        .padding(.top, safeArea.top + 8)
-                    Spacer()
-                    if model.camera.state != .denied && model.camera.state != .failed {
-                        if output?.mode == .timedWaiting {
-                            PrimaryButton(title: copy.string("selfie.timed.start")) { model.startTimed() }
-                                .frame(maxWidth: 280).padding(.horizontal, 20)
-                        } else if output?.update?.shutterAvailable == true {
-                            ShutterButton(label: copy.string("selfie.shutter")) { model.pressShutter() }
-                                .frame(maxWidth: .infinity, alignment: geometry.size.width > geometry.size.height ? .trailing : .center)
-                                .padding(.horizontal, 24)
-                        }
+/// `CaptureStage` inline on a phone: a square-cornered frame across the whole
+/// screen, square like the web's phone frame (a portrait camera fills it, trimmed
+/// top and bottom) and no taller than the screen less 256pt. A thin split ring sits over the picture, with no mask unless the
+/// screen is lighting the face, and the live hint is a heading under the frame.
+struct SelfieInlineStage<Preview: View>: View {
+    @Environment(\.verificationCopy) private var copy
+    @Environment(\.theme) private var theme
+    @Environment(\.colorScheme) private var colorScheme
+    let presentation: SelfiePresentation
+    var sourceAspect: Double = 0.75
+    /// The screen width the frame spans, out past the page's 24pt side padding.
+    var stageWidth: CGFloat = 390
+    var heightLimit: CGFloat = 588
+    var onStageSize: (CGSize) -> Void = { _ in }
+    @ViewBuilder var preview: () -> Preview
+    private var colors: CameraStageColors { CameraStageColors(theme: theme, scheme: colorScheme) }
+
+    var body: some View {
+        let aspect = CaptureGeometry.selfieFrameAspect(sourceAspect)
+        let height = max(0, min(stageWidth / aspect, heightLimit))
+        VStack(alignment: .leading, spacing: 0) {
+            (presentation.fillLight ? Color.white : theme.cardSurface)
+                .frame(maxWidth: .infinity)
+                .frame(height: height)
+                .overlay {
+                    GeometryReader { geometry in
+                        stage(size: geometry.size)
+                            .onAppear { onStageSize(geometry.size) }
+                            .onChange(of: geometry.size) { onStageSize($0) }
                     }
                 }
-                .padding(.bottom, safeArea.bottom + 24)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
+                // Edge to edge: out past the page's 24pt side padding, across the screen.
+                .padding(.horizontal, -24)
+                .accessibilityIdentifier("identified.selfie.frame")
+            if presentation.phase != .done {
+                Text(presentation.hint)
+                    .font(theme.heading(24))
+                    .lineLimit(presentation.singleLineHint ? 1 : nil)
+                    .minimumScaleFactor(presentation.singleLineHint ? 0.6 : 1)
+                    .foregroundStyle(presentation.reached ? theme.palette.success : theme.palette.textPrimary)
+                    .padding(.top, 20)
+                    .accessibilityAddTraits(.updatesFrequently)
+                BodyText(presentation.phase == .left ? copy.string("selfie.detail.left")
+                         : presentation.phase == .right ? copy.string("selfie.detail.right")
+                         : copy.string("selfie.detail.center"),
+                         secondary: true, size: 14)
+                    .padding(.top, 8)
+                if presentation.fillLight {
+                    BodyText(copy.string("selfie.low_light"), secondary: true, size: 13)
+                        .multilineTextAlignment(.center).frame(maxWidth: .infinity)
+                        .padding(.horizontal, 20).padding(.top, 4)
+                }
             }
-            .onAppear { model.setViewSize(geometry.size) }
-            .onChange(of: geometry.size) { model.setViewSize($0) }
         }
+    }
+
+    private func stage(size: CGSize) -> some View {
+        // One web viewBox unit: the frame is 300 units wide.
+        let unit = size.width / 300
+        let r = CaptureGeometry.ringFraction * min(size.width, size.height)
+        let center = CGPoint(x: size.width / 2, y: size.height / 2)
+        let ring: Color = presentation.phase == .done ? colors.success
+            : presentation.good ? (presentation.fillLight ? colors.positive : .white.opacity(0.95))
+            : colors.warning
+        let turning = presentation.direction == "left" || presentation.direction == "right"
+        return ZStack {
+            preview().frame(width: size.width, height: size.height)
+            if presentation.fillLight {
+                Path { path in
+                    path.addRect(CGRect(origin: .zero, size: size))
+                    path.addEllipse(in: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2))
+                }
+                .fill(.white, style: FillStyle(eoFill: true))
+            }
+            SplitRing(hiding: turning ? presentation.direction : nil)
+                .stroke(ring.opacity(0.6), style: StrokeStyle(lineWidth: 2 * unit, lineCap: .round))
+                .frame(width: r * 2, height: r * 2).position(center)
+            if turning { turnDashes(radius: r, center: center, width: 2.4 * unit) }
+            if presentation.countdown != nil {
+                Circle().trim(from: 0, to: min(1, max(0, presentation.sweep)))
+                    .stroke((presentation.fillLight ? colors.positive : .white).opacity(0.9),
+                            style: StrokeStyle(lineWidth: 3 * unit, lineCap: .round))
+                    .rotationEffect(.degrees(-90)).frame(width: r * 2, height: r * 2).position(center)
+            }
+            if let countdown = presentation.countdown {
+                Text("\(countdown)").font(theme.body(30, weight: .semibold))
+                    .foregroundStyle(.white).shadow(color: .black.opacity(0.6), radius: 7, y: 2)
+                    .position(x: center.x, y: center.y + r + 22 + 15)
+                    .accessibilityLabel(copy.format("selfie.countdown", countdown))
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .allowsHitTesting(false)
+    }
+
+    private func turnDashes(radius: CGFloat, center: CGPoint, width: CGFloat) -> some View {
+        let left = presentation.direction == "left"
+        let progress = presentation.timedProgress.map {
+            left ? $0 / 0.4 : ($0 - 0.55) / 0.45
+        } ?? (presentation.good ? presentation.turn : 0)
+        return Canvas { context, _ in
+            let count = 22
+            for index in 0..<count {
+                let fraction = Double(index) / Double(count - 1)
+                let angle = (-37 + 74 * fraction) * Double.pi / 180
+                let x = cos(angle) * (left ? -1 : 1)
+                let y = sin(angle)
+                var dash = Path()
+                dash.move(to: CGPoint(x: center.x + x * radius * 0.93, y: center.y + y * radius * 0.93))
+                dash.addLine(to: CGPoint(x: center.x + x * radius * 1.07, y: center.y + y * radius * 1.07))
+                let filled = progress > 0 && fraction <= progress
+                context.stroke(dash, with: .color(.white.opacity(filled ? 1 : 0.4)),
+                               style: StrokeStyle(lineWidth: width, lineCap: .round))
+            }
+        }.accessibilityHidden(true)
     }
 }
 
@@ -157,6 +284,9 @@ struct SelfiePresentation {
     /// Explicit timed progress is not a claim that any detected pose is good.
     var timedProgress: Double? = nil
     var showsPoseChips = true
+    /// The timed fallback's hints shrink onto one line, so under the frame
+    /// the subtitle stays above the start button on a phone.
+    var singleLineHint = false
     var copy: L10n = .application
 
     static func from(output: SelfieCaptureEngine.Output?, copy: L10n = .application) -> SelfiePresentation {
@@ -169,6 +299,7 @@ struct SelfiePresentation {
         if output == nil { value.hintOverride = copy.string("selfie.hint.preparing") }
         if let output, output.mode != .challenge {
             value.showsPoseChips = false
+            value.singleLineHint = true
             if output.mode == .timed {
                 value.timedProgress = min(1, max(0, output.timedProgress))
                 value.sweep = value.timedProgress ?? 0
@@ -253,7 +384,7 @@ enum CameraFaceGuideAssets {
 }
 
 /// This is the same stage used by the live camera and window-attached snapshot tests.
-/// Preview fits the full source; the raised circular window is exposed by the scrim.
+/// The full source remains visible. Fill light surrounds the positioning ring in white.
 struct SelfieCameraStage<Preview: View>: View {
     @Environment(\.verificationCopy) private var copy
     let presentation: SelfiePresentation
@@ -274,19 +405,19 @@ struct SelfieCameraStage<Preview: View>: View {
             let center = CGPoint(x: size.width / 2, y: CaptureGeometry.selfieCenterY(stage: PixelSize(width: size.width, height: size.height), sourceAspect: sourceAspect))
             let compact = size.width > size.height
             let ring = presentation.aligned || presentation.phase == .done ? colors.success : colors.warning
-            let guide = presentation.phase == .done ? (presentation.fillLight ? colors.positive : colors.doneGuide) : presentation.good ? (presentation.fillLight ? colors.positive : colors.success) : colors.warning
             let rail = max(0, size.width / 2 - r - 16)
             ZStack {
                 (presentation.fillLight ? Color.white : Color.black)
                 preview().frame(width: previewFrame.width, height: previewFrame.height).clipped()
                     .frame(width: size.width, height: size.height)
                     .offset(y: center.y - size.height / 2)
-                Path { path in
-                    path.addRect(CGRect(origin: .zero, size: size))
-                    path.addEllipse(in: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2))
+                if presentation.fillLight {
+                    Path { path in
+                        path.addRect(CGRect(origin: .zero, size: size))
+                        path.addEllipse(in: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2))
+                    }
+                    .fill(.white, style: FillStyle(eoFill: true))
                 }
-                .fill(presentation.fillLight ? Color.white : Color.black,
-                      style: FillStyle(eoFill: true))
                 // Four arcs split at the diagonals. While the head turns, the arc on
                 // that side gives way to tick marks that fill as the turn completes.
                 SplitRing(hiding: presentation.direction == "left" || presentation.direction == "right" ? presentation.direction : nil)
@@ -297,23 +428,9 @@ struct SelfieCameraStage<Preview: View>: View {
                 }
                 if presentation.countdown != nil {
                     Circle().trim(from: 0, to: min(1, max(0, presentation.sweep)))
-                        .stroke(.white, style: StrokeStyle(lineWidth: size.width / 100, lineCap: .round))
+                        .stroke(presentation.fillLight ? colors.positive : .white,
+                                style: StrokeStyle(lineWidth: size.width / 100, lineCap: .round))
                         .rotationEffect(.degrees(-90)).frame(width: r * 2, height: r * 2).position(center)
-                }
-                if presentation.countdown == nil {
-                    if let image = CameraFaceGuideAssets.image(direction: presentation.direction) {
-                        Image(uiImage: image)
-                            .renderingMode(.template).resizable().scaledToFit()
-                            .foregroundStyle(guide).opacity(presentation.good ? 0.12 : 0.28)
-                            .frame(width: r * 1.5, height: r * 1.5).position(center)
-                            .accessibilityHidden(true)
-                    }
-                    if (presentation.direction == "left" || presentation.direction == "right") && !presentation.reached {
-                        Image(systemName: presentation.direction == "left" ? "chevron.left" : "chevron.right")
-                            .font(theme.body(22, weight: .bold)).foregroundStyle(guide)
-                            .position(x: center.x + (presentation.direction == "left" ? -1 : 1) * (r * 0.82 - 17), y: center.y)
-                            .accessibilityHidden(true)
-                    }
                 }
                 if presentation.showsPoseChips {
                     if compact {
@@ -333,11 +450,6 @@ struct SelfieCameraStage<Preview: View>: View {
                 ScrollView { hints.padding(.vertical, compact ? 8 : 0) }
                     .frame(width: hintFrame.width, height: hintFrame.height)
                     .position(x: hintFrame.midX, y: hintFrame.midY)
-                if presentation.phase == .done {
-                    Color.black.opacity(0.55)
-                    Text(copy.string("selfie.hint.done"))
-                        .font(theme.body(18, weight: .bold)).foregroundStyle(.white)
-                }
             }
             .frame(width: size.width, height: size.height).clipped()
         }
@@ -401,14 +513,15 @@ struct SelfieCameraStage<Preview: View>: View {
                 Text("\(countdown)").font(theme.body(30, weight: .semibold))
                     .foregroundStyle(presentation.fillLight ? colors.positive : .white)
                     .accessibilityLabel(copy.format("selfie.countdown", countdown))
-            } else {
+            } else if presentation.phase != .done && presentation.status != .far && presentation.status != .near {
                 Text(presentation.hint).font(theme.body(16, weight: .semibold))
                     .foregroundStyle(.white).multilineTextAlignment(.center)
                     .padding(.horizontal, 16).padding(.vertical, 6)
                     .background(presentation.reached ? colors.positive : .black.opacity(0.55), in: Capsule())
                     .accessibilityAddTraits(.updatesFrequently)
             }
-            if presentation.status == .far || presentation.status == .near {
+            if presentation.phase != .done, presentation.countdown == nil,
+               presentation.status == .far || presentation.status == .near {
                 HStack(alignment: .center, spacing: 8) {
                     HStack(alignment: .bottom, spacing: 3) {
                         ForEach(1..<4, id: \.self) { bar in

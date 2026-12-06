@@ -8,6 +8,7 @@ struct PrimaryButton: View {
     var busyTitle: String?
     var busy = false
     var enabled = true
+    var minHeight: CGFloat = 50
     let action: () -> Void
     @Environment(\.theme) private var theme
 
@@ -19,7 +20,7 @@ struct PrimaryButton: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
             .foregroundStyle(theme.palette.onAccent)
-            .frame(maxWidth: .infinity, minHeight: 50)
+            .frame(maxWidth: .infinity, minHeight: minHeight)
             .background(theme.palette.accent, in: Capsule())
             .contentShape(Capsule())
         }
@@ -33,6 +34,7 @@ struct PrimaryButton: View {
 struct SecondaryButton: View {
     let title: String
     var enabled = true
+    var minHeight: CGFloat = 50
     let action: () -> Void
     @Environment(\.theme) private var theme
 
@@ -43,7 +45,7 @@ struct SecondaryButton: View {
                 .foregroundStyle(theme.palette.textPrimary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 20)
-                .frame(maxWidth: .infinity, minHeight: 50)
+                .frame(maxWidth: .infinity, minHeight: minHeight)
                 .overlay(Capsule().strokeBorder(theme.palette.border, lineWidth: 1))
                 .contentShape(Capsule())
         }
@@ -192,9 +194,10 @@ struct ProcessingView: View {
 
     var variant: ProcessingArt.Variant = .document
     var step: FlowScreen? = nil
+    var centersContent = false
 
     var body: some View {
-        FlowScaffold(step: step) {
+        FlowScaffold(step: step, centersContent: centersContent) {
             VStack(spacing: 0) {
                 MorphingShape().frame(width: 64, height: 64).padding(.bottom, 20)
                 Text(messages.isEmpty ? detail : messages[min(index, messages.count - 1)])
@@ -269,6 +272,31 @@ struct CaptureBriefView: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: theme.radius * 2, style: .continuous))
         }
+    }
+}
+/// The hosted flow's disclosure chevron: "M6 9l6 6 6-6" in a 24 box with a 2 stroke,
+/// turned over when open. Takes the surrounding foreground style.
+struct DisclosureChevron: View {
+    let open: Bool
+    let size: CGFloat
+
+    var body: some View {
+        DisclosureChevronShape()
+            .stroke(style: StrokeStyle(lineWidth: size / 12, lineCap: .round, lineJoin: .round))
+            .frame(width: size, height: size)
+            .rotationEffect(.degrees(open ? 180 : 0))
+            .accessibilityHidden(true)
+    }
+}
+
+struct DisclosureChevronShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let u = rect.width / 24
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX + 6 * u, y: rect.minY + 9 * u))
+        path.addLine(to: CGPoint(x: rect.minX + 12 * u, y: rect.minY + 15 * u))
+        path.addLine(to: CGPoint(x: rect.minX + 18 * u, y: rect.minY + 9 * u))
+        return path
     }
 }
 #endif

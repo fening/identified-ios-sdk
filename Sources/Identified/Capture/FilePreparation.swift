@@ -55,8 +55,12 @@ enum FilePreparation {
         default: throw FilePreparationError.unreadable
         }
         let preview = try prepare(data, contentType: type, maxBytes: maxIDPhotoBytes)
+        let orientation = properties[kCGImagePropertyOrientation] as? Int ?? 1
+        let rotated = (5...8).contains(orientation)
+        let displayAspect = rotated ? Double(height) / Double(width) : Double(width) / Double(height)
         return CapturedPhoto(data: data, method: .fileUpload,
-                             mimeType: type == .png ? "image/png" : "image/jpeg", previewData: preview.data)
+                             mimeType: type == .png ? "image/png" : "image/jpeg",
+                             previewData: preview.data, originalDisplayAspect: displayAspect)
     }
 
     static func prepare(_ data: Data, contentType: UTType, maxBytes: Int) throws -> PreparedFile {

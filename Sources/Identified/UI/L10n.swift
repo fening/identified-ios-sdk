@@ -44,25 +44,40 @@ struct L10n: Sendable {
 
     struct ContactCopy {
         let title: String
-        let subtitle: String
-        let instructions: String
+        let confirmed: String
         let field: String
         let verify: String
+        let change: String
         let required: String
     }
 
     func contact(_ channel: ContactChannel) -> ContactCopy {
         switch channel {
         case .email: ContactCopy(
-            title: string("contact.email.title"), subtitle: string("contact.email.subtitle"),
-            instructions: string("contact.email.instructions"), field: string("contact.email.field"),
-            verify: string("contact.email.verify"), required: string("contact.email.required")
+            title: string("contact.email.title"), confirmed: string("contact.email.confirmed"),
+            field: string("contact.email.field"), verify: string("contact.email.verify"),
+            change: string("contact.email.change"), required: string("contact.email.required")
         )
         case .phone: ContactCopy(
-            title: string("contact.phone.title"), subtitle: string("contact.phone.subtitle"),
-            instructions: string("contact.phone.instructions"), field: string("contact.phone.field"),
-            verify: string("contact.phone.verify"), required: string("contact.phone.required")
+            title: string("contact.phone.title"), confirmed: string("contact.phone.confirmed"),
+            field: string("contact.phone.field"), verify: string("contact.phone.verify"),
+            change: string("contact.phone.change"), required: string("contact.phone.required")
         )
+        }
+    }
+
+    /// The line under the title: who asked, or where the code went.
+    func contactSubtitle(_ channel: ContactChannel, brand: String) -> String {
+        switch channel {
+        case .email: format("contact.email.subtitle", brand)
+        case .phone: string("contact.phone.subtitle")
+        }
+    }
+
+    func contactSent(_ channel: ContactChannel, destination: String) -> String {
+        switch channel {
+        case .email: format("contact.email.sent", destination)
+        case .phone: format("contact.phone.sent", destination)
         }
     }
 

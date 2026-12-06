@@ -2,12 +2,13 @@
 import IdentifiedCore
 import Combine
 import SwiftUI
+import UIKit
 
 @MainActor
 final class CardCameraModel: ObservableObject {
     @Published private(set) var hint: CardHint = .fitEdges
     @Published private(set) var ready = false
-    @Published private(set) var sourceAspect = 3.0 / 4.0
+    @Published private(set) var sourceAspect = 4.0 / 3.0
     @Published private(set) var capturing = false
     let camera: CameraSession
     private var cameraChanges: AnyCancellable?
@@ -54,7 +55,7 @@ final class CardCameraModel: ObservableObject {
         do {
             let still = try await source.capturePhoto()
             guard generation == attempt, !Task.isCancelled else { return }
-            if let jpeg = engine.crop(still) {
+            if let jpeg = engine.encodeStill(still) {
                 stop()
                 onCapture(CapturedPhoto(data: jpeg, method: method))
                 return
@@ -78,101 +79,80 @@ final class CardCameraModel: ObservableObject {
     }
 }
 
-/// `CameraCapture.tsx` with the card guide: back camera, a mask with an ID
-/// sized window, the detector's hint, auto-capture and a manual shutter.
+/// Inline live camera. The stage and the pinned footer observe the same model.
 struct CardCameraView: View {
     @Environment(\.verificationCopy) private var copy
-    let label: String
-    /// "Capture the front of the ID", above the frame.
-    var title: String? = nil
-    let close: () -> Void
-    let onNoCamera: (() -> Void)?
-    /// "Upload instead", above the shutter, when the flow accepts a file.
-    var onUpload: (() -> Void)? = nil
-    @StateObject private var model: CardCameraModel
-    @EnvironmentObject private var flow: FlowModel
     @Environment(\.theme) private var theme
-    @Environment(\.colorScheme) private var colorScheme
-
-    init(label: String, title: String? = nil, environment: CaptureEnvironment, onCapture: @escaping @MainActor (CapturedPhoto) -> Void,
-         close: @escaping () -> Void, onNoCamera: (() -> Void)? = nil, onUpload: (() -> Void)? = nil) {
-        self.label = label
-        self.title = title
-        self.close = close
-        self.onNoCamera = onNoCamera
-        self.onUpload = onUpload
-        _model = StateObject(wrappedValue: CardCameraModel(environment: environment, onCapture: onCapture))
-    }
+    @Environment(\.scenePhase) private var scenePhase
+    @ObservedObject var model: CardCameraModel
+    @Binding var aspect: Double
+    let heightLimit: CGFloat
+    let unavailable: () -> Void
 
     var body: some View {
-        // The geometry is the whole screen, which is what the preview fills:
-        // the guide drawn here must be the rect the detector analyses.
-        GeometryReader { geometry in
-            ZStack {
-                CameraPhotoStage(card: true, ready: model.ready, sourceAspect: model.sourceAspect,
-                                 hint: model.camera.state == .denied || model.camera.state == .failed ? nil : hintText,
-                                 bottomReserve: onUpload == nil ? 144 : 196) {
-                    CameraPreview(source: model.camera.source, aspectFit: true, backgroundColor: .clear)
-                }
-                if model.camera.state == .denied || model.camera.state == .failed {
-                    CameraProblemView(state: model.camera.state) { Task { await model.start() } }
-                }
-                let stageColors = CameraStageColors(theme: theme, scheme: colorScheme)
-                VStack(spacing: 0) {
-                    HStack { CameraBackButton { model.stop(); close() }; Spacer() }
-                        .padding(.horizontal, 16)
-                        .padding(.top, geometry.safeAreaInsets.top + 8)
-                    if let title, geometry.size.height > geometry.size.width {
-                        Text(title)
-                            .font(theme.heading(23)).tracking(-0.1)
-                            .foregroundStyle(stageColors.cardForeground)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 24).padding(.top, 8)
-                            .accessibilityAddTraits(.isHeader)
-                    }
-                    Spacer()
-                    VStack(spacing: 10) {
-                        if let onUpload {
-                            CameraTextButton(title: copy.string("capture.upload_instead"), systemImage: "square.and.arrow.up",
-                                             tint: stageColors.cardForeground.opacity(0.75)) {
-                                model.stop()
-                                onUpload()
-                            }
-                        }
-                        ShutterButton(
-                            label: model.camera.state == .running ? copy.format("camera.capture", label) : copy.string("camera.starting"),
-                            enabled: model.camera.state == .running && !model.capturing,
-                            tint: theme.palette.border
-                        ) { Task { await model.capture(method: .manual) } }
-                    }
-                    .frame(maxWidth: .infinity, alignment: geometry.size.width > geometry.size.height ? .trailing : .center)
-                    .padding(.horizontal, 24)
-                    .padding(.bottom, geometry.safeAreaInsets.bottom + 24)
+        VStack(spacing: 8) {
+            CardCaptureFrame(sourceAspect: aspect, heightLimit: heightLimit, ready: model.ready) {
+                GeometryReader { geometry in
+                    // The frame is landscape: a portrait camera fills it, trimmed top and bottom.
+                    CameraPreview(source: model.camera.source, aspectFit: false, backgroundColor: .clear)
+                        .onAppear { model.setViewSize(geometry.size) }
+                        .onChange(of: geometry.size) { model.setViewSize($0) }
                 }
             }
-            .onAppear { model.setViewSize(geometry.size) }
-            .onChange(of: geometry.size) { model.setViewSize($0) }
+            switch model.camera.state {
+            case .denied:
+                Text(copy.string("camera.denied.body")).font(theme.body(14))
+                Button(copy.string("camera.denied.settings")) {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                }.tint(theme.palette.accent)
+            case .failed:
+                Text(copy.string("camera.failed.body")).font(theme.body(14))
+                Button(copy.string("camera.retry")) { Task { await model.start() } }.tint(theme.palette.accent)
+            case .running:
+                if let hintText {
+                    Text(hintText).font(theme.body(13)).foregroundStyle(theme.palette.textSecondary)
+                        .multilineTextAlignment(.center)
+                        .accessibilityAddTraits(.updatesFrequently)
+                }
+            default:
+                EmptyView()
+            }
         }
-        .ignoresSafeArea()
-        .statusBarHidden()
+        .frame(maxWidth: .infinity)
         .task { await model.start() }
         .onDisappear { model.stop() }
-        .onChange(of: model.camera.state) { state in
-            if state == .unavailable {
-                if let onNoCamera { onNoCamera() } else { flow.failWithoutCamera() }
+        .onChange(of: model.sourceAspect) { aspect = $0 }
+        .onChange(of: model.camera.state) { if $0 == .unavailable { unavailable() } }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active, model.camera.state == .denied, CameraPermission.status == .authorized {
+                Task { await model.start() }
             }
         }
     }
 
-    private var hintText: String {
+    private var hintText: String? {
         switch model.hint {
-        case .fitEdges: copy.string("card.hint.fit_edges")
+        case .fitEdges: nil
         case .moveToLight: copy.string("card.hint.light")
         case .removeGlare: copy.string("card.hint.glare")
         case .holdStillCloser: copy.string("card.hint.closer")
         case .capturing: copy.string("card.hint.capturing")
         }
     }
+}
 
+struct CardCameraControls: View {
+    @Environment(\.verificationCopy) private var copy
+    @ObservedObject var model: CardCameraModel
+    let label: String
+
+    var body: some View {
+        let running = model.camera.state == .running
+        CameraShutterRow(label: running ? copy.format("camera.capture", label) : copy.string("camera.starting"),
+                         enabled: running && !model.capturing,
+                         status: running ? copy.string("capture.auto_on") : nil) {
+            Task { await model.capture(method: .manual) }
+        }
+    }
 }
 #endif
