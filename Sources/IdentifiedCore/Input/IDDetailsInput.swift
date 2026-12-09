@@ -60,6 +60,16 @@ package enum IDDetailsInput {
             ?? key.split(separator: "_").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
     }
 
+    /// Match the hosted flow's editable Ghana Card PIN format.
+    package static func formatGhanaCardPIN(_ value: String) -> String {
+        let compact = value.precomposedStringWithCompatibilityMapping.uppercased()
+            .replacingOccurrences(of: #"[\s\p{Pd}−]"#, with: "", options: .regularExpression)
+        if compact.isEmpty || compact == "G" || compact == "GH" || compact == "GHA" { return compact }
+        let number = compact.hasPrefix("GHA") ? String(compact.dropFirst(3)) : compact
+        guard number.range(of: #"^(?:[0-9]{1,9}|[0-9]{9}[A-Z0-9])$"#, options: .regularExpression) != nil else { return value }
+        return number.count == 10 ? "GHA-\(number.prefix(9))-\(number.suffix(1))" : "GHA-\(number)"
+    }
+
     package static func isValidGhanaCard(_ value: String) -> Bool {
         value.trimmingCharacters(in: .whitespacesAndNewlines)
             .range(of: #"^GHA-\d{9}-[0-9A-Za-z]$"#, options: [.regularExpression, .caseInsensitive]) != nil

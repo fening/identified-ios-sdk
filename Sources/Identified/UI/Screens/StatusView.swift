@@ -478,45 +478,169 @@ struct StatusChip: View {
     }
 }
 
-/// `VerifiedBadge` in FlowKit: a blue shield with a tick and a burst behind it. Plays once.
+/// The mockup's "Verified shield" celebration (`identified-ui-white.html`): a
+/// scalloped olive badge spins in, the blue shield pops, the tick draws and
+/// confetti flings out and fades. Plays once; Reduce Motion shows the end state.
 struct VerifiedBadge: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.verificationCopy) private var copy
-    @State private var shown = false
+    @State private var t = 0.0
+
+    var body: some View {
+        // SwiftUI's animation system drives the clock (as Animatable does on
+        // Android): a TimelineView(.animation) didn't tick on iPhone hardware,
+        // so the badge stayed blank and the end state popped in after 4.5 s.
+        VerifiedCelebrationFrame(t: reduceMotion ? VerifiedCelebration.duration : t)
+            .frame(width: 132, height: 112)
+            .onAppear {
+                guard t == 0, !reduceMotion else { return }
+                withAnimation(.linear(duration: VerifiedCelebration.duration).delay(VerifiedCelebration.leadIn)) {
+                    t = VerifiedCelebration.duration
+                }
+            }
+            .accessibilityElement()
+            .accessibilityLabel(copy.string("status.chip.verified"))
+    }
+}
+
+/// Draws one frame of the celebration; `t` animates, so SwiftUI redraws every
+/// display frame while it moves.
+private struct VerifiedCelebrationFrame: View, @preconcurrency Animatable {
+    var t: Double
+    var animatableData: Double {
+        get { t }
+        set { t = newValue }
+    }
 
     var body: some View {
         Canvas { context, size in
-            let u = size.width / 96
-            for i in 0..<12 {
-                let a = Double(i) * .pi / 6
-                var line = Path()
-                line.move(to: CGPoint(x: (48 + cos(a) * 34) * u, y: (48 + sin(a) * 34) * u))
-                line.addLine(to: CGPoint(x: (48 + cos(a) * 42) * u, y: (48 + sin(a) * 42) * u))
-                context.stroke(line, with: .color(Color(hex: i % 2 == 1 ? 0xF2B705 : 0x7C9A52)),
-                               style: StrokeStyle(lineWidth: 3 * u, lineCap: .round))
-            }
-            var shield = Path()
-            shield.move(to: CGPoint(x: 48 * u, y: 18 * u))
-            shield.addLine(to: CGPoint(x: 70 * u, y: 26 * u))
-            shield.addLine(to: CGPoint(x: 70 * u, y: 42 * u))
-            shield.addCurve(to: CGPoint(x: 48 * u, y: 70 * u), control1: CGPoint(x: 70 * u, y: 56 * u), control2: CGPoint(x: 60.5 * u, y: 66 * u))
-            shield.addCurve(to: CGPoint(x: 26 * u, y: 42 * u), control1: CGPoint(x: 35.5 * u, y: 66 * u), control2: CGPoint(x: 26 * u, y: 56 * u))
-            shield.addLine(to: CGPoint(x: 26 * u, y: 26 * u))
-            shield.closeSubpath()
-            context.fill(shield, with: .color(Color(hex: 0x1A62D2)))
-            var tick = Path()
-            tick.move(to: CGPoint(x: 38 * u, y: 46 * u))
-            tick.addLine(to: CGPoint(x: 45 * u, y: 53 * u))
-            tick.addLine(to: CGPoint(x: 59 * u, y: 38 * u))
-            context.stroke(tick, with: .color(.white), style: StrokeStyle(lineWidth: 4.5 * u, lineCap: .round, lineJoin: .round))
+            VerifiedCelebration.draw(in: &context, size: size, at: t)
         }
-        .frame(width: 96, height: 96)
-        .scaleEffect(shown || reduceMotion ? 1 : 0.6)
-        .opacity(shown || reduceMotion ? 1 : 0)
-        .onAppear { withAnimation(.spring(response: 0.45, dampingFraction: 0.6)) { shown = true } }
-        .accessibilityElement()
-        .accessibilityLabel(copy.string("status.chip.verified"))
     }
+}
+
+/// The celebration's keyframes, in seconds, from the mockup's 4.5 s CSS loop
+/// (played once, so the badge settles at 0° instead of drifting on).
+enum VerifiedCelebration {
+    static let duration = 4.2
+    /// Wait out the sheet's slide-in so the burst from zero is seen, not skipped.
+    static let leadIn = 0.3
+
+    private static func clamp(_ x: Double) -> Double { min(1, max(0, x)) }
+    private static func span(_ t: Double, _ a: Double, _ b: Double) -> Double { clamp((t - a) / (b - a)) }
+    private static func easeOut(_ p: Double) -> Double { 1 - pow(1 - p, 3) }
+    private static func easeOutBack(_ p: Double) -> Double {
+        let c = 1.9
+        return 1 + (c + 1) * pow(p - 1, 3) + c * pow(p - 1, 2)
+    }
+
+    /// Badge scale and rotation (degrees).
+    static func burst(_ t: Double) -> (scale: Double, rotation: Double) {
+        let p = span(t, 0, 0.63)
+        return (max(0, easeOutBack(p)), -40 * (1 - easeOut(p)))
+    }
+
+    static func shield(_ t: Double) -> Double {
+        if t < 0.27 { return 0 }
+        if t < 0.9 { return 1.12 * easeOut(span(t, 0.27, 0.9)) }
+        return 1.12 - 0.12 * easeOut(span(t, 0.9, 1.26))
+    }
+
+    static func tick(_ t: Double) -> Double { easeOut(span(t, 0.99, 1.62)) }
+
+    /// A confetti bit: offset as a multiple of its fling vector, scale and opacity.
+    static func bit(_ t: Double) -> (offset: Double, scale: Double, opacity: Double) {
+        if t < 1.17 { return (-2, 0.4, 0) }
+        if t < 3.15 {
+            let p = easeOut(span(t, 1.17, 3.15))
+            return (-2 + 2 * p, 0.4 + 0.6 * p, span(t, 1.17, 1.62))
+        }
+        let p = easeOut(span(t, 3.15, 4.14))
+        return (p, 1, 1 - span(t, 3.15, 4.14))
+    }
+
+    static func draw(in context: inout GraphicsContext, size: CGSize, at t: Double) {
+        let u = min(size.width / 132, size.height / 112)
+        context.translateBy(x: (size.width - 132 * u) / 2, y: (size.height - 112 * u) / 2)
+        context.scaleBy(x: u, y: u)
+        func transformed(_ path: Path, about c: CGPoint, scale: Double, rotation: Double = 0, dx: Double = 0, dy: Double = 0) -> Path {
+            let m = CGAffineTransform(translationX: c.x + dx, y: c.y + dy)
+                .rotated(by: rotation * .pi / 180).scaledBy(x: scale, y: scale)
+                .translatedBy(x: -c.x, y: -c.y)
+            return path.applying(m)
+        }
+        let b = burst(t)
+        context.fill(transformed(badgePath, about: CGPoint(x: 66, y: 56), scale: b.scale, rotation: b.rotation),
+                     with: .color(Color(hex: 0xF0F3EA)))
+        let shieldScale = shield(t)
+        if shieldScale > 0 {
+            context.fill(transformed(shieldPath, about: CGPoint(x: 66, y: 55), scale: shieldScale), with: .color(Color(hex: 0x1A62D2)))
+            let drawn = tick(t)
+            if drawn > 0 {
+                context.stroke(transformed(tickPath, about: CGPoint(x: 66, y: 55), scale: shieldScale).trimmedPath(from: 0, to: drawn),
+                               with: .color(.white), style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
+            }
+        }
+        let fling = bit(t)
+        guard fling.opacity > 0 else { return }
+        for piece in bits {
+            let path = transformed(piece.path, about: piece.center, scale: fling.scale, dx: piece.fling.x * fling.offset, dy: piece.fling.y * fling.offset)
+            var layer = context
+            layer.opacity = fling.opacity
+            if piece.stroked {
+                layer.stroke(path, with: .color(Color(hex: piece.color)), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+            } else {
+                layer.fill(path, with: .color(Color(hex: piece.color)))
+            }
+        }
+    }
+
+    private static let badgePath: Path = {
+        let points: [(Double, Double)] = [(66, 8), (76, 16), (88, 13), (92, 25), (104, 29), (101, 41), (109, 51), (101, 61), (104, 73),
+                                          (92, 77), (88, 89), (76, 86), (66, 94), (56, 86), (44, 89), (40, 77), (28, 73), (31, 61),
+                                          (23, 51), (31, 41), (28, 29), (40, 25), (44, 13), (56, 16)]
+        var p = Path()
+        p.addLines(points.map { CGPoint(x: $0.0, y: $0.1) })
+        p.closeSubpath()
+        return p
+    }()
+
+    private static let shieldPath: Path = {
+        var p = Path()
+        p.move(to: CGPoint(x: 66, y: 30)); p.addLine(to: CGPoint(x: 88, y: 38)); p.addLine(to: CGPoint(x: 88, y: 53))
+        p.addCurve(to: CGPoint(x: 66, y: 80), control1: CGPoint(x: 88, y: 67), control2: CGPoint(x: 79, y: 76))
+        p.addCurve(to: CGPoint(x: 44, y: 53), control1: CGPoint(x: 53, y: 76), control2: CGPoint(x: 44, y: 67))
+        p.addLine(to: CGPoint(x: 44, y: 38)); p.closeSubpath()
+        return p
+    }()
+
+    private static let tickPath: Path = {
+        var p = Path()
+        p.move(to: CGPoint(x: 56, y: 55)); p.addLine(to: CGPoint(x: 63, y: 62)); p.addLine(to: CGPoint(x: 77, y: 47))
+        return p
+    }()
+
+    private struct Bit {
+        let path: Path, center: CGPoint, fling: CGPoint, color: UInt32, stroked: Bool
+    }
+
+    private static func dot(_ x: Double, _ y: Double, _ r: Double) -> Path {
+        Path(ellipseIn: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r))
+    }
+
+    private static func arc(_ from: CGPoint, _ control: CGPoint, _ to: CGPoint) -> Path {
+        var p = Path(); p.move(to: from); p.addQuadCurve(to: to, control: control); return p
+    }
+
+    private static let bits: [Bit] = [
+        Bit(path: arc(CGPoint(x: 100, y: 20), CGPoint(x: 106, y: 28), CGPoint(x: 100, y: 34)), center: CGPoint(x: 102, y: 27), fling: CGPoint(x: 8, y: -8), color: 0x7C9A52, stroked: true),
+        Bit(path: arc(CGPoint(x: 28, y: 84), CGPoint(x: 22, y: 90), CGPoint(x: 30, y: 96)), center: CGPoint(x: 27, y: 90), fling: CGPoint(x: -8, y: 8), color: 0x7C9A52, stroked: true),
+        Bit(path: dot(104, 88, 3), center: CGPoint(x: 104, y: 88), fling: CGPoint(x: 8, y: 8), color: 0xF2B705, stroked: false),
+        Bit(path: dot(24, 30, 3), center: CGPoint(x: 24, y: 30), fling: CGPoint(x: -8, y: -8), color: 0xE8590C, stroked: false),
+        Bit(path: dot(114, 56, 2), center: CGPoint(x: 114, y: 56), fling: CGPoint(x: 10, y: 0), color: 0x1A62D2, stroked: false),
+        Bit(path: dot(18, 60, 2), center: CGPoint(x: 18, y: 60), fling: CGPoint(x: -10, y: 0), color: 0xF2B705, stroked: false),
+        Bit(path: dot(92, 104, 2), center: CGPoint(x: 92, y: 104), fling: CGPoint(x: 4, y: 10), color: 0xE8590C, stroked: false),
+    ]
 }
 private struct ReturnButtonTitleKey: EnvironmentKey {
     static let defaultValue: String? = nil

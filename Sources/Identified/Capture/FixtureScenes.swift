@@ -1,5 +1,6 @@
 #if DEBUG
 import CoreImage
+import CoreText
 
 /// Generated camera scenes for running the flow without a camera. Portrait
 /// and upright, as `CameraController` delivers frames.
@@ -20,6 +21,31 @@ enum FixtureScenes {
             y += 30
         }
         return image
+    }
+
+    /// A synthetic printed front PIN for local Vision tests and simulator UI.
+    static func ghanaPinCard() -> CIImage {
+        let width = 1080
+        let height = 1920
+        let colors = CGColorSpace(name: CGColorSpace.sRGB)!
+        let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                bytesPerRow: 0, space: colors, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let center = CGPoint(x: width / 2, y: height / 2)
+        context.setFillColor(gray: 0.13, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.setFillColor(gray: 0.96, alpha: 1)
+        context.fill(CGRect(x: center.x - 325, y: center.y - 185, width: 650, height: 370))
+
+        let line = CTLineCreateWithAttributedString(NSAttributedString(
+            string: "GHA-234567890-1",
+            attributes: [
+                NSAttributedString.Key(kCTFontAttributeName as String): CTFontCreateWithName("Menlo-Bold" as CFString, 59, nil),
+                NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(gray: 0.06, alpha: 1),
+            ]
+        ))
+        context.textPosition = CGPoint(x: center.x - CTLineGetTypographicBounds(line, nil, nil, nil) / 2, y: center.y - 22)
+        CTLineDraw(line, context)
+        return CIImage(cgImage: context.makeImage()!)
     }
 
     /// A flat frame with no face in it, 720x1280. The selfie screen finds no

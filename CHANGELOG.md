@@ -3,6 +3,19 @@
 Versions follow the git tags of this repository. Each version is published once and never
 changed.
 
+## 0.3.1 (unreleased)
+
+### Added
+- **Ghana Card PIN scanner.** When the applicant picks Ghana Card, the PIN field gets a
+  camera button. The scanner reads the GHA- number from the front of the card, formats it
+  and fills the field; the applicant checks it before continuing and can always type it.
+  English and French copy.
+- **Verified celebration** on the Status screen: the badge spins in, the shield pops, the
+  tick draws and confetti fades. It plays once; reduced motion shows the final frame.
+
+### Fixed
+- The Verified animation runs on iPhone hardware and builds under Swift 6 isolation.
+
 ## 0.3.0 (2026-12-05)
 
 The native flow now matches the hosted web flow screen for screen.

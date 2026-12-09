@@ -14,6 +14,11 @@ struct CaptureEnvironment: Sendable {
     let makeSource: @Sendable (CameraPosition) -> FrameSource?
     /// False for fixtures, which need no camera permission.
     let needsPermission: Bool
+    var makeGhanaPinSource: (@Sendable (CameraPosition) -> FrameSource?)?
+
+    var ghanaPinScanner: CaptureEnvironment {
+        CaptureEnvironment(makeSource: makeGhanaPinSource ?? makeSource, needsPermission: needsPermission)
+    }
     /// The selfie's face detector. Fixtures replay faceless scenes, so they use
     /// one that reports itself unavailable and the flow reaches the timed
     /// sequence the way a device without a working detector would.
@@ -40,7 +45,10 @@ struct CaptureEnvironment: Sendable {
     static var fixture: CaptureEnvironment {
         CaptureEnvironment(makeSource: { position in
             FixtureFrameSource(images: [position == .back ? FixtureScenes.card() : FixtureScenes.noFace()])
-        }, needsPermission: false, makeFaceDetector: { UnavailableFaceDetector() })
+        }, needsPermission: false, makeGhanaPinSource: { _ in
+            let printed = UserDefaults.standard.bool(forKey: "IdentifiedFixtureGhanaPin")
+            return FixtureFrameSource(images: [printed ? FixtureScenes.ghanaPinCard() : FixtureScenes.card()])
+        }, makeFaceDetector: { UnavailableFaceDetector() })
     }
     #endif
 }
