@@ -25,16 +25,13 @@ targets: [
 Then `import Identified`. Your app's `Info.plist` needs
 `NSCameraUsageDescription`.
 
-## Install (CocoaPods)
+## Install (CocoaPods, from a Git tag)
 
-```ruby
-pod 'Identified', '0.3.0'
-```
-
-CocoaPods resolves `IdentifiedCore` at the same version.
-
-To install the SDK directly from a Git tag, specify the same tag for both
-pods in the host's Podfile and run `pod install`.
+CocoaPods Trunk became read-only on 2 December 2026 and accepts no new
+versions, so **0.2.0 is the last version on Trunk**. `pod 'Identified', '0.2.0'`
+still installs that version. For 0.3.0 and later, use Swift Package Manager
+above, or point both pods at the same Git tag in your Podfile and run
+`pod install`:
 
 ```ruby
 pod 'IdentifiedCore', :git => 'https://github.com/fening/identified-ios-sdk.git', :tag => '0.3.0'
