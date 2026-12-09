@@ -1,6 +1,7 @@
 #if os(iOS)
 import IdentifiedCore
 import SwiftUI
+import UIKit
 
 /// `IdDetails.tsx`: first "Provide an ID" (issuing country and ID type), then
 /// the details for that ID. iOS keeps the native date picker, as the web does on iOS.
@@ -9,9 +10,12 @@ struct IDDetailsView: View {
     @EnvironmentObject private var flow: FlowModel
     @Environment(\.theme) private var theme
     @Environment(\.locale) private var locale
+    @Environment(\.captureEnvironment) private var capture
     @State private var dob: Date?
     @State private var idType: String?
     @State private var idNumber = ""
+    @State private var showsPinScanner = false
+    @State private var didScanPIN = false
     @State private var passportIssuer: String?
     @State private var busy = false
     @State private var error: String?
@@ -34,16 +38,27 @@ struct IDDetailsView: View {
         FlowScaffold(title: showsDetails ? title : copy.string("id.choose.title"),
                      subtitle: showsDetails ? subtitle ?? copy.string("id.subtitle") : copy.string("id.choose.subtitle"),
                      step: .idDetails, showsFooter: showsDetails || !options.isEmpty,
-                     onBack: showsDetails && options.count > 1 ? { if !busy { showsDetails = false; error = nil } } : nil) {
+                     onBack: showsDetails && options.count > 1 ? {
+            if !busy {
+                showsPinScanner = false
+                showsDetails = false
+                error = nil
+            }
+        } : nil) {
             if showsDetails {
                 VStack(alignment: .leading, spacing: 16) {
                     if !issuers.isEmpty { issuerField(issuers) }
                     // The web's order: the number, its hint, then the date of birth.
-                    FieldBox(label: isNationalID ? country.numberLabel(language: copy.language) : copy.string("id.number"), isFilled: !idNumber.isEmpty) {
-                        TextField("", text: $idNumber)
-                            .textInputAutocapitalization(isGhanaCard ? .characters : .never)
-                            .keyboardType(isNationalID && country.nationalID.pattern?.hasPrefix("^\\d") == true ? .numberPad : .default)
-                            .autocorrectionDisabled()
+                    idNumberField(
+                        label: isNationalID ? country.numberLabel(language: copy.language) : copy.string("id.number"),
+                        isGhanaCard: isGhanaCard,
+                        keyboardType: isNationalID && country.nationalID.pattern?.hasPrefix("^\\d") == true ? .numberPad : .default
+                    )
+                    if isGhanaCard, showsPinScanner {
+                        GhanaPinCameraView(environment: capture, close: { showsPinScanner = false }, onPIN: fillScannedPIN)
+                    }
+                    if isGhanaCard, didScanPIN {
+                        BodyText(copy.string("id.pin_scan.filled"), secondary: true, size: 14)
                     }
                     if isNationalID {
                         BodyText(isGhanaCard ? copy.string("id.hint.ghana") : country.hint(language: copy.language),
@@ -51,6 +66,7 @@ struct IDDetailsView: View {
                     }
                     FieldBox(label: copy.string("id.dob")) {
                         Button {
+                            showsPinScanner = false
                             selectedDate = dob ?? defaultDate
                             showsDatePicker = true
                         } label: {
@@ -87,6 +103,7 @@ struct IDDetailsView: View {
                     busyTitle: copy.string("flow.saving"), busy: busy,
                     enabled: !options.isEmpty && !idNumber.trimmingCharacters(in: .whitespaces).isEmpty
                 ) {
+                    showsPinScanner = false
                     Task { await save() }
                 }
             } else {
@@ -104,11 +121,56 @@ struct IDDetailsView: View {
                 guard code != countryCode else { return }
                 countryCode = code
                 if idType == IDDetailsInput.nationalID { idNumber = "" }
+                showsPinScanner = false
+                didScanPIN = false
                 error = nil
             }
             .environment(\.theme, theme)
             .environment(\.verificationCopy, copy)
         }
+    }
+
+    private func idNumberField(label: String, isGhanaCard: Bool, keyboardType: UIKeyboardType) -> some View {
+        FieldBox(label: label, isFilled: !idNumber.isEmpty) {
+            TextField("", text: Binding(get: { idNumber }, set: { value in
+                idNumber = isGhanaCard ? IDDetailsInput.formatGhanaCardPIN(value) : value
+                showsPinScanner = false
+                didScanPIN = false
+            }))
+            .textInputAutocapitalization(isGhanaCard ? .characters : .never)
+            .keyboardType(keyboardType)
+            .autocorrectionDisabled()
+            .padding(.trailing, isGhanaCard ? 44 : 0)
+        }
+        .overlay(alignment: .trailing) {
+            if isGhanaCard {
+                Button {
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    didScanPIN = false
+                    showsPinScanner.toggle()
+                } label: {
+                    Image(systemName: "camera")
+                        .font(.system(size: 18))
+                        .foregroundStyle(theme.palette.textPrimary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(busy)
+                .padding(.trailing, 6)
+                .accessibilityLabel(copy.string("id.pin_scan.open"))
+                .accessibilityValue(showsPinScanner ? copy.string("capture.tips.expanded") : copy.string("capture.tips.collapsed"))
+            }
+        }
+    }
+
+    private func fillScannedPIN(_ pin: String) {
+        guard showsPinScanner else { return }
+        idNumber = pin
+        showsPinScanner = false
+        didScanPIN = true
+        error = nil
+        UIAccessibility.post(notification: .announcement, argument: copy.string("id.pin_scan.filled"))
     }
 
     /// "Issuing country": an outlined field that opens a searchable list.
@@ -160,6 +222,8 @@ struct IDDetailsView: View {
         guard idType != type else { return }
         idType = type
         idNumber = ""
+        showsPinScanner = false
+        didScanPIN = false
         passportIssuer = nil
         error = nil
     }

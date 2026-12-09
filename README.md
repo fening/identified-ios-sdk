@@ -8,12 +8,12 @@ for the review findings.
 ## Install (Swift Package Manager)
 
 In Xcode choose **File > Add Package Dependencies** and enter
-`https://github.com/fening/identified-ios-sdk`, version **0.3.0** or newer. Or in
+`https://github.com/fening/identified-ios-sdk`, version **0.3.1** or newer. Or in
 `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/fening/identified-ios-sdk", from: "0.3.0"),
+    .package(url: "https://github.com/fening/identified-ios-sdk", from: "0.3.1"),
 ],
 targets: [
     .target(name: "YourApp", dependencies: [
@@ -34,8 +34,8 @@ above, or point both pods at the same Git tag in your Podfile and run
 `pod install`:
 
 ```ruby
-pod 'IdentifiedCore', :git => 'https://github.com/fening/identified-ios-sdk.git', :tag => '0.3.0'
-pod 'Identified', :git => 'https://github.com/fening/identified-ios-sdk.git', :tag => '0.3.0'
+pod 'IdentifiedCore', :git => 'https://github.com/fening/identified-ios-sdk.git', :tag => '0.3.1'
+pod 'Identified', :git => 'https://github.com/fening/identified-ios-sdk.git', :tag => '0.3.1'
 ```
 
 ## Validation status

@@ -153,3 +153,16 @@ import Testing
     #expect(ReviewInput.displayDOB("1990-01-02", language: "fr") == "2 janv. 1990")
     #expect(ReviewInput.displayDOB("invalid", language: "en") == nil)
 }
+
+
+@Test func ghanaPINFormattingSupportsTypingAndPasting() {
+    #expect(IDDetailsInput.formatGhanaCardPIN("") == "")
+    #expect(IDDetailsInput.formatGhanaCardPIN("g") == "G")
+    #expect(IDDetailsInput.formatGhanaCardPIN("gha-") == "GHA")
+    #expect(IDDetailsInput.formatGhanaCardPIN("1") == "GHA-1")
+    #expect(IDDetailsInput.formatGhanaCardPIN("GHA-123456789") == "GHA-123456789")
+    #expect(IDDetailsInput.formatGhanaCardPIN("GHA-1234567890") == "GHA-123456789-0")
+    #expect(IDDetailsInput.formatGhanaCardPIN("gha – 123456789 – a") == "GHA-123456789-A")
+    #expect(IDDetailsInput.formatGhanaCardPIN("AC1234567") == "AC1234567")
+    #expect(IDDetailsInput.formatGhanaCardPIN("12345678901") == "12345678901")
+}

@@ -190,6 +190,64 @@ final class HostedUiScreenshotTests: XCTestCase {
         attachFlowImage("status-review-reason")
     }
 
+    func test_ghanaPinCameraFillsOnlyTheFieldFromAFrame() async throws {
+        let (app, token) = openGhanaPinDetails(printedPin: true)
+        defer { app.terminate() }
+        let field = app.textFields["Ghana Card PIN"].firstMatch
+        XCTAssertEqual(field.value as? String, "GHA-123456789-0")
+        button("Scan Ghana Card PIN", in: app).tap()
+
+        let filled = app.staticTexts["PIN filled. Check it against your card."].firstMatch
+        XCTAssertTrue(filled.waitForExistence(timeout: 12))
+        XCTAssertEqual(field.value as? String, "GHA-234567890-1")
+        XCTAssertFalse(app.buttons["Close camera"].firstMatch.exists)
+        let record = try await fixtureRecord(for: token)
+        XCTAssertNil(record.metadata.idNumber)
+        XCTAssertTrue(record.uploads.isEmpty)
+        XCTAssertFalse(record.submitted)
+    }
+
+    func test_ghanaPinCameraShowsFlipCueAndDelaysManualRead() {
+        let (app, _) = openGhanaPinDetails(printedPin: false)
+        defer { app.terminate() }
+        button("Scan Ghana Card PIN", in: app).tap()
+
+        let cue = app.staticTexts["Flip to the side with your GHA number."].firstMatch
+        let readPin = app.buttons["Read PIN"].firstMatch
+        XCTAssertTrue(cue.exists)
+        XCTAssertFalse(readPin.exists)
+        attachFlowImage("ghana-pin-flip-guide")
+        XCTAssertTrue(readPin.waitForExistence(timeout: 12))
+        XCTAssertFalse(cue.exists)
+        readPin.tap()
+        XCTAssertTrue(app.staticTexts["No personal PIN found. Try again or type it in."].firstMatch.waitForExistence(timeout: 10))
+        button("Close camera", in: app).tap()
+        let field = app.textFields["Ghana Card PIN"].firstMatch
+        XCTAssertEqual(field.value as? String, "GHA-123456789-0")
+        XCTAssertFalse(readPin.exists)
+    }
+
+    private func openGhanaPinDetails(printedPin: Bool) -> (XCUIApplication, String) {
+        let token = "ui-flow-standard-direct-id-only-ghana-pin-\(UUID().uuidString)"
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-IdentifiedExampleBaseURL", "http://127.0.0.1:8341",
+            "-IdentifiedExampleToken", token, "-IdentifiedExampleAutostart", "YES",
+            "-IdentifiedFixtureCamera", "YES", "-IdentifiedFixtureGhanaPin", printedPin ? "YES" : "NO",
+            "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        ]
+        app.launch()
+        let start = app.buttons.matching(NSPredicate(
+            format: "label IN %@", ["Get started", "I agree"]
+        )).firstMatch
+        XCTAssertTrue(start.waitForExistence(timeout: 20), app.debugDescription)
+        if start.label == "Get started" { start.tap() }
+        scrollToButton("I agree", in: app).tap()
+        button("Accept and continue", in: app).tap()
+        _ = button("Scan Ghana Card PIN", in: app)
+        return (app, token)
+    }
+
     func test_fullStandardFlow() async throws {
         try await runGeneratedStandardFlow(retry: false)
     }
@@ -534,10 +592,11 @@ final class HostedUiScreenshotTests: XCTestCase {
             let firstName: String
             let lastName: String
             let idType: String?
+            let idNumber: String?
             let passportIssuer: String?
             enum CodingKeys: String, CodingKey {
                 case firstName = "first_name", lastName = "last_name"
-                case idType = "id_type", passportIssuer = "passport_issuer"
+                case idType = "id_type", idNumber = "id_number", passportIssuer = "passport_issuer"
             }
         }
     }

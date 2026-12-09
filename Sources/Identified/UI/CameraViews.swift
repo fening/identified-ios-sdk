@@ -53,6 +53,7 @@ struct CameraPreview: UIViewRepresentable {
     let source: FrameSource?
     var aspectFit = false
     var backgroundColor: UIColor = .black
+    var upright = false
 
     func makeUIView(context: Context) -> PreviewView {
         let view = PreviewView()
@@ -60,6 +61,7 @@ struct CameraPreview: UIViewRepresentable {
         if let camera = source as? CameraController {
             view.previewLayer.session = camera.session
             view.previewLayer.videoGravity = aspectFit ? .resizeAspect : .resizeAspectFill
+            setOrientation(view)
         }
         #if DEBUG
         if let fixture = source as? FixtureFrameSource {
@@ -69,7 +71,15 @@ struct CameraPreview: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ uiView: PreviewView, context: Context) {}
+    func updateUIView(_ uiView: PreviewView, context: Context) {
+        setOrientation(uiView)
+    }
+
+    private func setOrientation(_ view: PreviewView) {
+        if upright, let connection = view.previewLayer.connection {
+            CameraController.makeUpright(connection)
+        }
+    }
 
     final class PreviewView: UIView {
         private let still = CALayer()

@@ -30,6 +30,7 @@ final class CameraController: NSObject, FrameSource, @unchecked Sendable {
     // Set by the ID screen before starting; PoA retains its existing preset.
     var prefersFullFrameCard = false
     var prefersHighResolutionPhoto = false
+    var capturesPhotos = true
     private var highResolutionPhoto: Bool { prefersFullFrameCard || prefersHighResolutionPhoto }
     let position: Position
     let session = AVCaptureSession()
@@ -71,12 +72,15 @@ final class CameraController: NSObject, FrameSource, @unchecked Sendable {
     func stop() {
         lock.withLock { frameHandler = nil }
         sessionQueue.async {
-            if self.session.isRunning { self.session.stopRunning() }
+            if self.session.isRunning {
+                if self.videoDevice?.torchMode == .on { _ = self.applyTorch(false) }
+                self.session.stopRunning()
+            }
         }
     }
 
     func capturePhoto() async throws -> CameraFrame {
-        guard position == .back else { throw CameraError.captureFailed }
+        guard position == .back, capturesPhotos else { throw CameraError.captureFailed }
         return try await withCheckedThrowingContinuation { continuation in
             lock.withLock { photoContinuation = continuation }
             sessionQueue.async {
@@ -87,6 +91,41 @@ final class CameraController: NSObject, FrameSource, @unchecked Sendable {
                 }
                 self.photoOutput.capturePhoto(with: settings, delegate: self)
             }
+        }
+    }
+
+    func isTorchSupported() async -> Bool {
+        await withCheckedContinuation { continuation in
+            sessionQueue.async {
+                continuation.resume(returning: self.videoDevice?.isTorchAvailable == true)
+            }
+        }
+    }
+
+    func setTorch(_ enabled: Bool) async -> Bool {
+        await withCheckedContinuation { continuation in
+            sessionQueue.async {
+                continuation.resume(returning: self.session.isRunning && self.applyTorch(enabled))
+            }
+        }
+    }
+
+    // All device configuration, including turning the light off on dismissal,
+    // is serialized with camera start and stop.
+    private var videoDevice: AVCaptureDevice? {
+        (session.inputs.first as? AVCaptureDeviceInput)?.device
+    }
+
+    private func applyTorch(_ enabled: Bool) -> Bool {
+        let mode: AVCaptureDevice.TorchMode = enabled ? .on : .off
+        guard let device = videoDevice, device.hasTorch, device.isTorchModeSupported(mode) else { return false }
+        do {
+            try device.lockForConfiguration()
+            defer { device.unlockForConfiguration() }
+            device.torchMode = mode
+            return true
+        } catch {
+            return false
         }
     }
 
@@ -113,11 +152,11 @@ final class CameraController: NSObject, FrameSource, @unchecked Sendable {
         videoOutput.setSampleBufferDelegate(self, queue: frameQueue)
         guard session.canAddOutput(videoOutput) else { throw CameraError.unavailable }
         session.addOutput(videoOutput)
-        if position == .back, session.canAddOutput(photoOutput) {
+        if position == .back, capturesPhotos, session.canAddOutput(photoOutput) {
             session.addOutput(photoOutput)
         }
 
-        if position == .front || prefersFullFrameCard { preferNativeSelfieFormat(device) }
+        if position == .front || prefersFullFrameCard || !capturesPhotos { preferNativeSelfieFormat(device) }
         if position == .back && highResolutionPhoto {
             // The largest still the active format allows, read after the format is set.
             if let largest = device.activeFormat.supportedMaxPhotoDimensions.max(by: {
