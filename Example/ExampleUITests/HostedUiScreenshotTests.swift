@@ -45,7 +45,7 @@ final class HostedUiScreenshotTests: XCTestCase {
         ]
         let heading = scene == "entry"
             ? app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", titles[scene]!)).firstMatch
-            : app.staticTexts[titles[scene]!].firstMatch
+            : scene == "id" ? idDetailsTitle(in: app) : app.staticTexts[titles[scene]!].firstMatch
         XCTAssertTrue(heading.waitForExistence(timeout: 20),
                       "Scene \(scene) not rendered\n\(app.debugDescription)")
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "STEP [0-9]+ OF [0-9]+")).firstMatch.exists)
@@ -74,7 +74,7 @@ final class HostedUiScreenshotTests: XCTestCase {
             XCTAssertTrue(app.staticTexts["Step 3 of 5"].exists)
             XCTAssertFalse(app.staticTexts["STEP 3 OF 5"].exists)
         }
-        if scene == "status" { _ = button("Done", in: app) }
+        if scene == "status" { _ = button("Return to Test business", in: app) } // manual review hands back, as on the web
         if datePicker {
             let trigger = app.buttons["Date of birth"].firstMatch
             if trigger.waitForExistence(timeout: 3) {
@@ -256,12 +256,60 @@ final class HostedUiScreenshotTests: XCTestCase {
         try await runGeneratedStandardFlow(retry: true)
     }
 
+    /// A non-Ghana-Card ID photographed with no card in view: two retakes are
+    /// asked for, then the photo is kept and uploaded with card_not_detected.
+    func test_cardlessIDPhotoIsRetakenThenSentForReview() async throws {
+        let token = "ui-flow-standard-direct-cardless-\(UUID().uuidString)"
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-IdentifiedExampleBaseURL", "http://127.0.0.1:8341",
+            "-IdentifiedExampleToken", token, "-IdentifiedExampleAutostart", "YES",
+            "-IdentifiedExampleAppearance", "light", "-IdentifiedFixtureCamera", "YES",
+            "-IdentifiedFixtureNoCard", "YES",
+            "-AppleLanguages", "(en)", "-AppleLocale", "en_US"
+        ]
+        app.launch()
+        defer { app.terminate() }
+        button("Get started", in: app).tap()
+        scrollToButton("I agree", in: app).tap()
+        button("Accept and continue", in: app).tap()
+        XCTAssertTrue(app.staticTexts["Your name"].firstMatch.waitForExistence(timeout: 20))
+        enterName("Ama", label: "First name", in: app)
+        enterName("Mensah", label: "Last name", in: app)
+        button("Continue", in: app).tap()
+        XCTAssertTrue(idDetailsTitle(in: app).waitForExistence(timeout: 20))
+        button("Next", in: app).tap()
+        for side in ["Front of ID", "Back of ID"] {
+            for attempt in 1...3 {
+                let shutter = app.buttons["Capture \(side)"].firstMatch
+                XCTAssertTrue(shutter.waitForExistence(timeout: 20), "No shutter for \(side)\n\(app.debugDescription)")
+                shutter.tap()
+                let message = app.staticTexts["card_check.message"].firstMatch
+                XCTAssertTrue(message.waitForExistence(timeout: 20), "No card check message\n\(app.debugDescription)")
+                if attempt < 3 {
+                    XCTAssertTrue(message.label.hasPrefix("We can’t see an ID card"), message.label)
+                    XCTAssertFalse(app.buttons["Continue"].exists, "A card-less photo must not be kept before two retakes")
+                    if side == "Front of ID" && attempt == 1 { attachFlowImage("cardless-retake") }
+                    button("Retake photo", in: app).tap()
+                } else {
+                    XCTAssertTrue(message.label.hasPrefix("We still can’t see an ID card"), message.label)
+                    if side == "Front of ID" { attachFlowImage("cardless-keep") }
+                    button("Continue", in: app).tap()
+                }
+            }
+        }
+        XCTAssertTrue(app.staticTexts["Let’s make sure it’s you"].firstMatch.waitForExistence(timeout: 20), app.debugDescription)
+        let record = try await fixtureRecord(for: token)
+        XCTAssertEqual(record.uploads, ["license_front", "license_back"])
+        XCTAssertEqual(record.cardNotDetected, ["license_front", "license_back"])
+    }
+
     func test_sessionLanguageUsesFrenchConsentAndCapture() async throws {
         let (app, token) = launchLanguageFixture(publishedCopy: true)
         defer { app.terminate() }
         XCTAssertTrue(app.staticTexts["Accueil Canada de Test business"].firstMatch.waitForExistence(timeout: 20))
         XCTAssertTrue(app.staticTexts["Welcome details from Test business"].exists)
-        button("Commencer la vérification", in: app).tap()
+        button("Commencer", in: app).tap()
         XCTAssertTrue(app.staticTexts["Avant de continuer"].firstMatch.waitForExistence(timeout: 20))
         scrollToButton("Je donne mon accord", in: app).tap()
         button("Accepter et continuer", in: app).tap()
@@ -271,8 +319,8 @@ final class HostedUiScreenshotTests: XCTestCase {
         enterName("Ama", label: "Prénom", in: app)
         enterName("Mensah", label: "Nom de famille", in: app)
         button("Continuer", in: app).tap()
-        XCTAssertTrue(app.staticTexts["Renseignements de votre pièce d’identité"].firstMatch.waitForExistence(timeout: 20))
-        button("Photographier la pièce d’identité", in: app).tap() // valid prefilled DOB and ID
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Renseignements de votre")).firstMatch.waitForExistence(timeout: 20)) // the Ghana Card names its card
+        button("Suivant", in: app).tap() // valid prefilled DOB and ID
         XCTAssertTrue(app.buttons["Retour"].firstMatch.waitForExistence(timeout: 20))
         let record = try await fixtureRecord(for: token)
         XCTAssertEqual(record.consentVersion, "2026-11-23-native-fr-phone")
@@ -282,7 +330,7 @@ final class HostedUiScreenshotTests: XCTestCase {
     func test_switchingLanguageRequiresFreshAgreement() async throws {
         let (app, token) = launchLanguageFixture()
         defer { app.terminate() }
-        button("Commencer la vérification", in: app).tap()
+        button("Commencer", in: app).tap()
         scrollToButton("Je donne mon accord", in: app).tap()
         button("Retour", in: app).tap()
         scrollToButton("English", in: app).tap()
@@ -324,7 +372,7 @@ final class HostedUiScreenshotTests: XCTestCase {
         button("Get started", in: app).tap()
         scrollToButton("I agree", in: app).tap()
         button("Accept and continue", in: app).tap()
-        XCTAssertTrue(app.staticTexts["Your ID details"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(idDetailsTitle(in: app).waitForExistence(timeout: 20))
         XCTAssertFalse(app.buttons["Back"].exists)
         // No close button, as on the web; relaunching resumes the saved session.
         app.terminate()
@@ -333,7 +381,7 @@ final class HostedUiScreenshotTests: XCTestCase {
         button("Continue", in: app).tap()
         XCTAssertTrue(app.staticTexts["Just a few quick steps — it takes about a minute."].firstMatch.waitForExistence(timeout: 20))
         button("Continue", in: app).tap()
-        XCTAssertTrue(app.staticTexts["Your ID details"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(idDetailsTitle(in: app).waitForExistence(timeout: 20))
         let record = try await fixtureRecord(for: token)
         XCTAssertEqual(record.consentVersion, "2026-11-23-native")
         XCTAssertTrue(record.uploads.isEmpty)
@@ -372,11 +420,13 @@ final class HostedUiScreenshotTests: XCTestCase {
         button("Continue", in: app).tap()
         scrollToButton("Update ID details", in: app).tap()
         XCTAssertEqual(button("Passport issuer", in: app).value as? String, "United Kingdom")
-        button("Government ID type", in: app).tap()
+        // The ID type is chosen on its own screen; Back from the details returns to it.
+        button("Back", in: app).tap()
         button("State ID", in: app).tap()
+        idDetailsNext(in: app).tap()
         XCTAssertFalse(app.buttons["Passport issuer"].exists)
         enterName("STATE0001", label: "Government ID number", in: app)
-        button("Continue", in: app).tap()
+        idDetailsNext(in: app).tap()
         XCTAssertTrue(app.staticTexts["Back of ID"].firstMatch.waitForExistence(timeout: 20))
         let switched = try await fixtureRecord(for: token)
         XCTAssertEqual(switched.metadata.idType, "state_id")
@@ -394,6 +444,22 @@ final class HostedUiScreenshotTests: XCTestCase {
         ]
         app.launch()
         return (app, token)
+    }
+
+    /// The ID details button: "Next" in the SDK's own copy, "Continue" when the business
+    /// has published its own wording.
+    private func idDetailsNext(in app: XCUIApplication) -> XCUIElement {
+        let element = app.buttons.matching(NSPredicate(format: "label IN %@", ["Next", "Continue"])).firstMatch
+        XCTAssertTrue(element.waitForExistence(timeout: 20), "Missing ID details button\n\(app.debugDescription)")
+        expectation(for: NSPredicate(format: "hittable == true AND enabled == true"), evaluatedWith: element)
+        waitForExpectations(timeout: 20)
+        return element
+    }
+
+    /// The ID details heading: "Your Ghana Card details" for a Ghana Card,
+    /// "Your ID details" for any other ID.
+    private func idDetailsTitle(in app: XCUIApplication) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label IN %@", ["Your ID details", "Your Ghana Card details"])).firstMatch
     }
 
     private func runGeneratedStandardFlow(retry: Bool) async throws {
@@ -419,7 +485,7 @@ final class HostedUiScreenshotTests: XCTestCase {
         enterName("Ama", label: "First name", in: app)
         enterName("Mensah", label: "Last name", in: app)
         button("Continue", in: app).tap()
-        XCTAssertTrue(app.staticTexts["Your ID details"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(idDetailsTitle(in: app).waitForExistence(timeout: 20))
         button("Next", in: app).tap() // valid synthetic DOB and Ghana PIN are prefilled
         captureGeneratedCard("Front of ID", in: app, retryUpload: retry)
         captureGeneratedCard("Back of ID", in: app)
@@ -452,8 +518,8 @@ final class HostedUiScreenshotTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Check your information"].firstMatch.waitForExistence(timeout: 20))
         _ = button("Edit name", in: app)
         button("Edit ID details", in: app).tap()
-        XCTAssertTrue(app.staticTexts["Your ID details"].firstMatch.waitForExistence(timeout: 20))
-        button("Continue", in: app).tap() // The edit saves back to Review.
+        XCTAssertTrue(idDetailsTitle(in: app).waitForExistence(timeout: 20))
+        idDetailsNext(in: app).tap() // The edit saves back to Review.
         XCTAssertTrue(app.staticTexts["Check your information"].firstMatch.waitForExistence(timeout: 20))
         for key in ["license_front", "license_back", "selfie"] {
             XCTAssertTrue(app.images["identified.review.thumbnail.\(key)"].waitForExistence(timeout: 20), app.debugDescription)
@@ -466,7 +532,7 @@ final class HostedUiScreenshotTests: XCTestCase {
         XCTAssertTrue(app.staticTexts[statusTitle].firstMatch.waitForExistence(timeout: 30))
         if !retry { XCTAssertTrue(app.staticTexts["Submitted to Test business"].exists) }
         attachFlowImage("status")
-        button("Done", in: app).tap()
+        button("Return to Test business", in: app).tap() // manual review hands back, as on the web
         let callback = app.staticTexts.matching(NSPredicate(
             format: "label CONTAINS %@ AND label CONTAINS %@",
             "completed(caseId:", "manual_review"
@@ -503,7 +569,7 @@ final class HostedUiScreenshotTests: XCTestCase {
         defer { app.terminate() }
         button("Continue", in: app).tap()
         button("Continue", in: app).tap()
-        XCTAssertTrue(app.staticTexts["Verify your phone number"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["Confirm your phone number"].firstMatch.waitForExistence(timeout: 20))
         let send = app.buttons["Send code"].firstMatch
         XCTAssertTrue(send.exists)
         XCTAssertFalse(send.isEnabled)
@@ -575,9 +641,11 @@ final class HostedUiScreenshotTests: XCTestCase {
         let uploadAttempts: [UploadAttempt]?
         let biometricAttempts: Int?
         let consentVersion: String?
+        let cardNotDetected: [String]?
 
         enum CodingKeys: String, CodingKey {
             case uploads, submitted, metadata
+            case cardNotDetected = "card_not_detected"
             case uploadAttempts = "upload_attempts"
             case biometricAttempts = "biometric_attempts"
             case consentVersion = "consent_version"

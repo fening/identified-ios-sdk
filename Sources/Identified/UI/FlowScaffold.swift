@@ -150,7 +150,8 @@ struct FlowHeader: View {
             Spacer(minLength: 0)
             if showsLockup {
                 if let name = flow.session?.branding?.displayName?.trimmingCharacters(in: .whitespaces), !name.isEmpty {
-                    TenantBadge(name: name, primaryColor: flow.session?.branding?.primaryColor)
+                    TenantBadge(name: name, primaryColor: flow.session?.branding?.primaryColor,
+                                logoURL: flow.session?.branding?.logoUrl.flatMap(URL.init(string:)))
                 } else if theme.appearance.showsLockup {
                     HStack(spacing: 6) {
                         if let mark = BrandMarkAsset.image {
@@ -184,10 +185,13 @@ struct BackArrow: Shape {
     }
 }
 
-/// The web `TenantBadge`: the name in 13pt, then a 24pt disc with its initial.
+/// The web `TenantBadge`: the name in 13pt, then the business's uploaded logo
+/// on a 24pt rounded tile, or, with no logo or while it fails to load, a 24pt
+/// disc with its initial.
 struct TenantBadge: View {
     let name: String
     let primaryColor: String?
+    var logoURL: URL? = nil
     @Environment(\.theme) private var theme
 
     private var tint: Color {
@@ -201,13 +205,35 @@ struct TenantBadge: View {
     var body: some View {
         HStack(spacing: 8) {
             Text(name).font(theme.body(13, weight: .medium)).lineLimit(1)
-            Text(String(name.prefix(1)).uppercased())
-                .font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
-                .frame(width: 24, height: 24)
-                .background(Circle().fill(tint))
-                .accessibilityHidden(true)
+            Group {
+                if let logoURL {
+                    AsyncImage(url: logoURL) { phase in
+                        if let image = phase.image {
+                            image.resizable().scaledToFit()
+                                .frame(width: 24, height: 24)
+                                .background(Color.white)
+                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .strokeBorder(Color.black.opacity(0.1), lineWidth: 1))
+                                .accessibilityIdentifier("identified.tenant.logo")
+                        } else {
+                            initial
+                        }
+                    }
+                } else {
+                    initial
+                }
+            }
+            .accessibilityHidden(true)
         }
         .accessibilityIdentifier("identified.tenant.badge")
+    }
+
+    private var initial: some View {
+        Text(String(name.prefix(1)).uppercased())
+            .font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
+            .frame(width: 24, height: 24)
+            .background(Circle().fill(tint))
     }
 }
 

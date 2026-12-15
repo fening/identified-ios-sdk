@@ -35,9 +35,16 @@ package struct CapturedPhoto: Equatable, Sendable {
     package let mimeType: String
     package let previewData: Data?
     package let originalDisplayAspect: Double?
+    /// The card camera's check of this still: true when it found a card, false
+    /// when it found none, nil when it was not checked (file uploads, or a still
+    /// that could not be analysed).
+    package let cardFound: Bool?
+    /// The outcome of the card check at this step, set by the documents screen.
+    package var cardCheck: CardPhotoCheck = .accepted
 
     package init(data: Data, method: DocumentCaptureSource, mimeType: String = "image/jpeg",
-                 previewData: Data? = nil, originalDisplayAspect: Double? = nil) {
+                 previewData: Data? = nil, originalDisplayAspect: Double? = nil, cardFound: Bool? = nil) {
+        self.cardFound = cardFound
         self.data = data
         self.method = method
         self.mimeType = mimeType

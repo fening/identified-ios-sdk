@@ -8,12 +8,12 @@ for the review findings.
 ## Install (Swift Package Manager)
 
 In Xcode choose **File > Add Package Dependencies** and enter
-`https://github.com/fening/identified-ios-sdk`, version **0.3.1** or newer. Or in
+`https://github.com/fening/identified-ios-sdk`, version **0.3.2** or newer. Or in
 `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/fening/identified-ios-sdk", from: "0.3.1"),
+    .package(url: "https://github.com/fening/identified-ios-sdk", from: "0.3.2"),
 ],
 targets: [
     .target(name: "YourApp", dependencies: [
@@ -25,18 +25,16 @@ targets: [
 Then `import Identified`. Your app's `Info.plist` needs
 `NSCameraUsageDescription`.
 
-## Install (CocoaPods, from a Git tag)
+## Install (CocoaPods)
 
-CocoaPods Trunk became read-only on 2 December 2026 and accepts no new
-versions, so **0.2.0 is the last version on Trunk**. `pod 'Identified', '0.2.0'`
-still installs that version. For 0.3.0 and later, use Swift Package Manager
-above, or point both pods at the same Git tag in your Podfile and run
-`pod install`:
+Add both 0.3.2 podspecs directly from the release tag in your Podfile:
 
 ```ruby
-pod 'IdentifiedCore', :git => 'https://github.com/fening/identified-ios-sdk.git', :tag => '0.3.1'
-pod 'Identified', :git => 'https://github.com/fening/identified-ios-sdk.git', :tag => '0.3.1'
+pod 'IdentifiedCore', :git => 'https://github.com/fening/identified-ios-sdk.git', :tag => '0.3.2'
+pod 'Identified', :git => 'https://github.com/fening/identified-ios-sdk.git', :tag => '0.3.2'
 ```
+
+Run `pod install`. CocoaPods Trunk is read-only and continues to serve previously published versions.
 
 ## Validation status
 

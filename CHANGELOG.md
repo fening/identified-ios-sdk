@@ -3,7 +3,19 @@
 Versions follow the git tags of this repository. Each version is published once and never
 changed.
 
-## 0.3.1 (unreleased)
+## 0.3.2 (2026-12-14)
+
+### Added
+- **Retake an ID photo that shows no card.** Each ID card photo, manual or automatic, is
+  checked with the same on-device card detector as auto-capture. A photo with no card asks
+  for a retake. After two failed retakes the applicant may keep it: the upload sends
+  `card_not_detected=true` and the case goes to manual review ("card not detected"), as on
+  the web. A Ghana Card is not checked.
+- **Business logo in the header.** When the business has uploaded a logo in the Identified
+  console, the header shows it on a small rounded tile beside the business name, as on the
+  web. Without one, or while it loads or if it fails, the initial badge shows as before.
+
+## 0.3.1 (2026-12-09)
 
 ### Added
 - **Ghana Card PIN scanner.** When the applicant picks Ghana Card, the PIN field gets a

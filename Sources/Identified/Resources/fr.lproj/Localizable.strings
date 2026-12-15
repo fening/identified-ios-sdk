@@ -590,3 +590,7 @@
 "contact.brand_fallback" = "L’organisation";
 "contact.email.required" = "Vérifiez votre adresse e-mail avant l’envoi.";
 "contact.phone.required" = "Vérifiez votre numéro de téléphone avant l’envoi.";
+
+"card_check.retake" = "Nous ne voyons aucune pièce d’identité sur cette photo. Placez la carte dans le cadre, les quatre bords visibles, puis reprenez la photo.";
+"card_check.keep" = "Nous ne voyons toujours aucune pièce d’identité sur cette photo. Vous pouvez continuer, et quelqu’un la vérifiera, ou réessayer.";
+"card_check.retake_button" = "Reprendre la photo";

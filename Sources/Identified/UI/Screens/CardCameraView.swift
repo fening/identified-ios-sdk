@@ -56,8 +56,11 @@ final class CardCameraModel: ObservableObject {
             let still = try await source.capturePhoto()
             guard generation == attempt, !Task.isCancelled else { return }
             if let jpeg = engine.encodeStill(still) {
+                // Checked on the still, manual or automatic: a manual shutter can
+                // photograph anything, and the card may have moved since the last frame.
+                let cardFound = engine.stillShowsCard(still)
                 stop()
-                onCapture(CapturedPhoto(data: jpeg, method: method))
+                onCapture(CapturedPhoto(data: jpeg, method: method, cardFound: cardFound))
                 return
             }
         } catch {}

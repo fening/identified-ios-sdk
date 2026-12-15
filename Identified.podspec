@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name = 'Identified'
-  s.version = '0.3.1'
+  s.version = '0.3.2'
   s.summary = 'Native iOS identity verification flow'
   s.homepage = 'https://identified.cc'
   s.license = { :type => 'MIT', :file => 'LICENSE' }

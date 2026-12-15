@@ -21,7 +21,24 @@ package final class APIClient: Sendable {
     // MARK: Session
 
     package func currentSession() async throws -> HostedSession {
-        try await perform(request("GET", "api/v1/sessions/current"))
+        var session: HostedSession = try await perform(request("GET", "api/v1/sessions/current"))
+        if var branding = session.branding {
+            branding.logoUrl = assetURL(branding.logoUrl)?.absoluteString
+            session.branding = branding
+        }
+        return session
+    }
+
+    /// Resolves a path the API returns for a public asset (the business logo,
+    /// `/api/v1/tenant-logos/…?v=…`) against `baseURL`, the same way requests
+    /// are built. Only the API's own paths are accepted: anything else, an
+    /// absolute URL included, is dropped and the header shows the initial.
+    package func assetURL(_ path: String?) -> URL? {
+        guard let path = path?.trimmingCharacters(in: .whitespaces), path.hasPrefix("/"), !path.hasPrefix("//"),
+              let parsed = URLComponents(string: path) else { return nil }
+        var components = URLComponents(url: baseURL.appendingPathComponent(String(parsed.path.dropFirst())), resolvingAgainstBaseURL: false)
+        components?.queryItems = parsed.queryItems
+        return components?.url
     }
 
     package func saveMetadata(_ patch: MetadataPatch) async throws {
@@ -97,13 +114,17 @@ package final class APIClient: Sendable {
     /// One document, as multipart. The response is not enveloped and the flow
     /// does not need it: the next `getCase` shows the document.
     package func uploadDocument(caseId: String, docType: String, captureRole: String?, data: Data, mimeType: String,
-                                captureMethod: DocumentCaptureSource? = nil, uploadID: UUID? = nil) async throws {
+                                captureMethod: DocumentCaptureSource? = nil, uploadID: UUID? = nil,
+                                cardNotDetected: Bool = false) async throws {
         var body = MultipartBody()
         body.addField("type", docType)
         body.addField("capture_platform", "ios")
         if let uploadID { body.addField("client_upload_id", uploadID.uuidString) }
         if let captureRole { body.addField("capture_role", captureRole) }
         if let captureMethod { body.addField("capture_source", captureMethod.rawValue) }
+        // The camera found no card and the applicant kept the photo after the
+        // retakes offered; the server sends the case to manual review.
+        if cardNotDetected { body.addField("card_not_detected", "true") }
         body.addFile("file", filename: MultipartBody.uploadFilename(docType: docType, mimeType: mimeType), mimeType: mimeType, data: data)
 
         var request = request("POST", "api/verification/cases/\(caseId)/documents", timeout: Self.uploadTimeout)

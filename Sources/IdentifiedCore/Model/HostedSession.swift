@@ -10,6 +10,9 @@ package struct HostedSession: Decodable, Equatable, Sendable {
         package var displayName: String?
         package var primaryColor: String?
         package var supportEmail: String?
+        /// The business's uploaded logo. The API sends a path on its own origin;
+        /// `APIClient.currentSession()` replaces it with the absolute URL.
+        package var logoUrl: String?
     }
 
     package struct IDDetails: Decodable, Equatable, Sendable {
