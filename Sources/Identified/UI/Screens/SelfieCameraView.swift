@@ -230,6 +230,9 @@ struct SelfieInlineStage<Preview: View>: View {
             SplitRing(hiding: turning ? presentation.direction : nil)
                 .stroke(ring.opacity(0.6), style: StrokeStyle(lineWidth: 2 * unit, lineCap: .round))
                 .frame(width: r * 2, height: r * 2).position(center)
+                // The countdown sweep is drawn on this same circle: fade the guide out as it starts.
+                .opacity(presentation.countdown == nil ? 1 : 0)
+                .animation(.easeOut(duration: 0.2), value: presentation.countdown == nil)
             if turning { turnDashes(radius: r, center: center, width: 2.4 * unit) }
             if presentation.countdown != nil {
                 Circle().trim(from: 0, to: min(1, max(0, presentation.sweep)))
@@ -423,6 +426,8 @@ struct SelfieCameraStage<Preview: View>: View {
                 SplitRing(hiding: presentation.direction == "left" || presentation.direction == "right" ? presentation.direction : nil)
                     .stroke(ring.opacity(presentation.aligned ? 0.95 : 0.5), style: StrokeStyle(lineWidth: max(2, size.width / 160), lineCap: .round))
                     .frame(width: r * 2, height: r * 2).position(center)
+                    .opacity(presentation.countdown == nil ? 1 : 0)
+                    .animation(.easeOut(duration: 0.2), value: presentation.countdown == nil)
                 if presentation.direction == "left" || presentation.direction == "right" {
                     turnDashes(radius: r, center: center)
                 }

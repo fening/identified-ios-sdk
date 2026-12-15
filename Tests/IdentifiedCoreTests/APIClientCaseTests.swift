@@ -164,3 +164,20 @@ private struct CancellingExpiryProbe: HTTPTransport {
     #expect(transport.lastRequest?.url?.path == "/api/verification/cases/case-1/submit")
     #expect(transport.lastRequest?.httpBody == nil)
 }
+
+@Test func flagsAnIDPhotoKeptWithNoCardDetected() async throws {
+    let transport = StubTransport(.json(201, ["success": true, "documentUrl": "https://files/x"]))
+    try await client(transport).uploadDocument(caseId: "case-1", docType: DocType.governmentId, captureRole: nil,
+                                               data: Data("JPEG".utf8), mimeType: "image/jpeg", captureMethod: .manual,
+                                               cardNotDetected: true)
+    let body = try #require(transport.lastRequest).bodyString
+    #expect(body.contains("name=\"card_not_detected\"\r\n\r\ntrue\r\n"))
+}
+
+@Test func omitsCardNotDetectedForAnOrdinaryPhoto() async throws {
+    let transport = StubTransport(.json(201, ["success": true, "documentUrl": "https://files/x"]))
+    try await client(transport).uploadDocument(caseId: "case-1", docType: DocType.governmentId, captureRole: nil,
+                                               data: Data("JPEG".utf8), mimeType: "image/jpeg", captureMethod: .manual)
+    let body = try #require(transport.lastRequest).bodyString
+    #expect(!body.contains("card_not_detected"))
+}

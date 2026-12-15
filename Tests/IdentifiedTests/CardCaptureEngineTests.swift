@@ -75,3 +75,13 @@ import IdentifiedTestSupport
     #expect(first.sourceAspect == CaptureGeometry.cardFrameAspect(source.size.width / source.size.height))
     #expect(portrait.encodeStill(source) == landscape.encodeStill(source))
 }
+
+@Test func aStillOfACardShowsACard() {
+    let engine = CardCaptureEngine()
+    #expect(engine.stillShowsCard(cameraFrame(FrameFixtures.card(176, detail: true))) == true)
+}
+
+@Test func aStillWithNoCardShowsNoCard() {
+    let engine = CardCaptureEngine()
+    #expect(engine.stillShowsCard(cameraFrame(FrameFixtures.card())) == false)
+}

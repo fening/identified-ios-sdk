@@ -302,13 +302,14 @@ final class FlowModel: ObservableObject {
     }
 
     func upload(docType: String, captureRole: String? = nil, data: Data, mimeType: String,
-                captureMethod: DocumentCaptureSource? = nil, uploadID: UUID? = nil, previewData: Data? = nil) async throws {
+                captureMethod: DocumentCaptureSource? = nil, uploadID: UUID? = nil, previewData: Data? = nil,
+                cardNotDetected: Bool = false) async throws {
         guard let caseId else { throw FlowError.noCase }
         if captureMethod == .fileUpload && (captureRole != nil || !canUploadIDPhoto(docType)) {
             throw FlowError.idPhotoUploadUnavailable
         }
         try await client.uploadDocument(caseId: caseId, docType: docType, captureRole: captureRole, data: data, mimeType: mimeType,
-                                        captureMethod: captureMethod, uploadID: uploadID)
+                                        captureMethod: captureMethod, uploadID: uploadID, cardNotDetected: cardNotDetected)
         guard !finished, !Task.isCancelled else { return }
         // The left/right liveness evidence is not an additional submission.
         guard docType != DocType.selfie || captureRole == SelfieRole.center else { return }

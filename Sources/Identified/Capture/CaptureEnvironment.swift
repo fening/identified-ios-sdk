@@ -44,7 +44,10 @@ struct CaptureEnvironment: Sendable {
     #if DEBUG
     static var fixture: CaptureEnvironment {
         CaptureEnvironment(makeSource: { position in
-            FixtureFrameSource(images: [position == .back ? FixtureScenes.card() : FixtureScenes.noFace()])
+            // -IdentifiedFixtureNoCard YES points the back camera at a scene
+            // with no card in it, to exercise the card-not-detected retake.
+            let noCard = UserDefaults.standard.bool(forKey: "IdentifiedFixtureNoCard")
+            return FixtureFrameSource(images: [position == .back && !noCard ? FixtureScenes.card() : FixtureScenes.noFace()])
         }, needsPermission: false, makeGhanaPinSource: { _ in
             let printed = UserDefaults.standard.bool(forKey: "IdentifiedFixtureGhanaPin")
             return FixtureFrameSource(images: [printed ? FixtureScenes.ghanaPinCard() : FixtureScenes.card()])

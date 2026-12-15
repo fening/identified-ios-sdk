@@ -50,6 +50,15 @@ final class CardCaptureEngine: @unchecked Sendable {
         }
     }
 
+    /// Whether a still shows a card inside the guide, with the same detector as
+    /// auto-capture on the same landscape band. Nil when it cannot be analysed.
+    func stillShowsCard(_ still: CameraFrame) -> Bool? {
+        guard let visible = CaptureGeometry.cardSourceRect(source: still.size) else { return nil }
+        let size = CaptureGeometry.analysisSize(aspect: visible.width / visible.height)
+        guard let pixels = renderer.analysisFrame(from: still, visible: visible, width: size.width, height: size.height) else { return nil }
+        return CardDetector.assess(pixels).detected
+    }
+
     /// Keep everything the landscape frame showed of the upright still. Limit
     /// unusually large sensor outputs by scaling so they fit the upload limits.
     func encodeStill(_ still: CameraFrame) -> Data? {

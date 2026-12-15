@@ -71,3 +71,23 @@ import IdentifiedTestSupport
     #expect(APIError.http(status: 404, message: "not found").sessionFailure == nil)
     #expect(APIError.transport("offline").sessionFailure == nil)
 }
+
+@Test func resolvesTheBusinessLogoAgainstTheAPIBase() async throws {
+    let transport = StubTransport(.data(Fixtures.sessionJSON([
+        "branding": ["display_name": "Kora Lending", "logo_url": "/api/v1/tenant-logos/t-1?v=abc123"],
+    ])))
+    let session = try await client(transport).currentSession()
+    #expect(session.branding?.logoUrl == "https://api.test/api/v1/tenant-logos/t-1?v=abc123")
+}
+
+@Test func dropsALogoThatIsNotAnAPIPath() async throws {
+    let api = client(StubTransport())
+    #expect(api.assetURL(nil) == nil)
+    #expect(api.assetURL("https://elsewhere.test/logo.png") == nil)
+    #expect(api.assetURL("//elsewhere.test/logo.png") == nil)
+    #expect(api.assetURL("javascript:alert(1)") == nil)
+    let transport = StubTransport(.data(Fixtures.sessionJSON()))
+    let session = try await client(transport).currentSession()
+    #expect(session.branding?.displayName == "Acme")
+    #expect(session.branding?.logoUrl == nil)
+}

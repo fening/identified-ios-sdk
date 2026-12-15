@@ -590,3 +590,7 @@
 "contact.brand_fallback" = "The business";
 "contact.email.required" = "Verify your email address before submitting.";
 "contact.phone.required" = "Verify your phone number before submitting.";
+
+"card_check.retake" = "We can’t see an ID card in this photo. Hold your card inside the frame so all four edges show, then take the photo again.";
+"card_check.keep" = "We still can’t see an ID card in this photo. You can continue with it, and someone will check it by hand, or try again.";
+"card_check.retake_button" = "Retake photo";

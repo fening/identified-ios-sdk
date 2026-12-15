@@ -23,6 +23,9 @@ struct DocumentsView: View {
     @State private var showsFilePicker = false
     @State private var showsTips = false
     @State private var pendingFileType: String?
+    /// Card-less ID photos per document type, so the retake count survives the
+    /// camera closing and reopening (see CardRetakePolicy).
+    @State private var cardMisses: [String: Int] = [:]
 
     private enum Stage: Equatable {
         case brief, camera, importing
@@ -80,10 +83,12 @@ struct DocumentsView: View {
                                     // The hosted review: 15px text with relaxed leading,
                                     // then 52px pills 16px below it and 8px apart.
                                     VStack(spacing: 8) {
-                                        Text(copy.string("confirm.body"))
+                                        Text(photo.cardCheck == .retakeRequired ? copy.string("card_check.retake")
+                                             : photo.cardCheck == .keepForReview ? copy.string("card_check.keep") : copy.string("confirm.body"))
                                             .font(theme.body(15))
                                             .lineSpacing(6)
-                                            .foregroundStyle(theme.palette.textSecondary)
+                                            .foregroundStyle(photo.cardCheck == .accepted ? theme.palette.textSecondary : theme.palette.textPrimary)
+                                            .accessibilityIdentifier(photo.cardCheck == .accepted ? "confirm.body" : "card_check.message")
                                             .frame(maxWidth: .infinity, alignment: .leading)
                                             .fixedSize(horizontal: false, vertical: true)
                                             .padding(.horizontal, 4)
@@ -91,6 +96,9 @@ struct DocumentsView: View {
                                             // about 3px of half-leading above and below.
                                             .padding(.top, 3)
                                             .padding(.bottom, 11)
+                                        if photo.cardCheck == .retakeRequired {
+                                            PrimaryButton(title: copy.string("card_check.retake_button"), minHeight: 52) { openCapture() }
+                                        } else {
                                         PrimaryButton(title: error == nil ? copy.string("camera.use") : copy.string("capture.retry_upload"), minHeight: 52) {
                                             operationTask = Task { await upload(photo, docType: docType, steps: steps) }
                                         }
@@ -101,6 +109,7 @@ struct DocumentsView: View {
                                             } else {
                                                 openCapture()
                                             }
+                                        }
                                         }
                                     }
                                 }
@@ -200,11 +209,19 @@ struct DocumentsView: View {
     private func openCapture() {
         guard stage != .camera else { return }
         error = nil
+        let steps = FlowRules.documentSteps(flow.session?.requiredDocuments ?? [], phase: .documents)
+        let docType = steps.indices.contains(index) ? steps[index] : ""
         camera = CardCameraModel(environment: capture) { photo in
             guard stage == .camera else { return }
             sourceAspect = camera?.sourceAspect ?? sourceAspect
             stopCamera()
-            stage = .preview(photo)
+            var checked = photo
+            let details = flow.session?.idDetails
+            let misses = cardMisses[docType, default: 0]
+            checked.cardCheck = CardRetakePolicy.check(cardFound: photo.cardFound, previousMisses: misses,
+                                                       exempt: CardRetakePolicy.isExempt(idType: details?.idType, idCountry: details?.idCountry))
+            if checked.cardCheck != .accepted { cardMisses[docType] = misses + 1 }
+            stage = .preview(checked)
         }
         stage = .camera
     }
@@ -317,8 +334,10 @@ struct DocumentsView: View {
         stage = .uploading(photo)
         error = nil
         do {
+            guard photo.cardCheck != .retakeRequired else { return }
             try await flow.upload(docType: docType, data: photo.data, mimeType: photo.mimeType, captureMethod: photo.method,
-                                  uploadID: photo.uploadID, previewData: photo.previewData)
+                                  uploadID: photo.uploadID, previewData: photo.previewData,
+                                  cardNotDetected: photo.cardCheck.cardNotDetected)
             guard !Task.isCancelled, flow.path == sourcePath else { return }
             if flow.mode == .resume || index == steps.count - 1 {
                 // NavigationStack retains this route for Back. Restore its
