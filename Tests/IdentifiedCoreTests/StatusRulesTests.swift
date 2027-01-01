@@ -77,6 +77,13 @@ private func summary(_ status: String, checks: [[String: Any]] = [], notes: Stri
     #expect(StatusRules.confirmedRegistry(for: cleared, details: details) == "NIA")
     #expect(StatusRules.confirmedRegistry(for: failed, details: details) == nil)
     #expect(StatusRules.confirmedRegistry(for: cleared, details: nil) == nil)
+    let notRun = Fixtures.verificationCase(overrides: ["checks": [[String: Any]]()])
+    #expect(StatusRules.confirmedRegistry(for: notRun, details: details) == nil)
+    // A pass reused from an earlier NIA check is our own face check, not a new NIA one.
+    let reused = Fixtures.verificationCase(overrides: ["checks": [
+        ["check_type": "biometric_face_match", "provider": "identified-face-check", "status": "passed"],
+    ]])
+    #expect(StatusRules.confirmedRegistry(for: reused, details: details) == nil)
 }
 
 @Test func screeningsFoldIntoOneRowPerKindInWebOrder() {
