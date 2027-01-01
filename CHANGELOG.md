@@ -3,6 +3,10 @@
 Versions follow the git tags of this repository. Each version is published once and never
 changed.
 
+## 0.3.3 (2027-01-01)
+
+No code changes since 0.3.2. Released with Android 0.3.3 so both SDKs carry the same version.
+
 ## 0.3.2 (2026-12-14)
 
 ### Added

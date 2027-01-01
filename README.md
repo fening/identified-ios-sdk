@@ -8,12 +8,12 @@ for the review findings.
 ## Install (Swift Package Manager)
 
 In Xcode choose **File > Add Package Dependencies** and enter
-`https://github.com/fening/identified-ios-sdk`, version **0.3.2** or newer. Or in
+`https://github.com/fening/identified-ios-sdk`, version **0.3.3** or newer. Or in
 `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/fening/identified-ios-sdk", from: "0.3.2"),
+    .package(url: "https://github.com/fening/identified-ios-sdk", from: "0.3.3"),
 ],
 targets: [
     .target(name: "YourApp", dependencies: [
@@ -27,11 +27,11 @@ Then `import Identified`. Your app's `Info.plist` needs
 
 ## Install (CocoaPods)
 
-Add both 0.3.2 podspecs directly from the release tag in your Podfile:
+Add both 0.3.3 podspecs directly from the release tag in your Podfile:
 
 ```ruby
-pod 'IdentifiedCore', :git => 'https://github.com/fening/identified-ios-sdk.git', :tag => '0.3.2'
-pod 'Identified', :git => 'https://github.com/fening/identified-ios-sdk.git', :tag => '0.3.2'
+pod 'IdentifiedCore', :git => 'https://github.com/fening/identified-ios-sdk.git', :tag => '0.3.3'
+pod 'Identified', :git => 'https://github.com/fening/identified-ios-sdk.git', :tag => '0.3.3'
 ```
 
 Run `pod install`. CocoaPods Trunk is read-only and continues to serve previously published versions.
